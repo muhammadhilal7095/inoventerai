@@ -1,0 +1,244 @@
+"use client";
+import { memo, useEffect, useRef, useState } from "react";
+import { AlertCircle, Check, ChevronDown, Copy, FastForward, Pencil, Plus, RefreshCw } from "lucide-react";
+import type { ChatMessage } from "@/lib/types";
+import { cn, copyText, formatTime } from "@/lib/utils";
+import { Markdown } from "./Markdown";
+import { LogoMark } from "./Logo";
+import { useToast } from "./Toast";
+
+interface Props {
+  message: ChatMessage;
+  isLast: boolean;
+  streaming: boolean;
+  busy: boolean;
+  onEdit: (id: string, content: string) => void;
+  onRegenerate: () => void;
+  onContinue: () => void;
+  onNewChat: () => void;
+  /** Simple mode for regular users: only Copy (plus Try again on errors). */
+  minimal?: boolean;
+}
+
+function ActionButton({
+  label,
+  onClick,
+  children,
+  showText,
+}: {
+  label: string;
+  onClick: () => void;
+  children: React.ReactNode;
+  showText?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={label}
+      data-tip={showText ? undefined : label}
+      className="inline-flex h-9 min-w-9 items-center justify-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-fg-muted transition-colors hover:bg-bg-muted hover:text-fg active:scale-95"
+    >
+      {children}
+      {showText && <span>{label}</span>}
+    </button>
+  );
+}
+
+function useCopy() {
+  const [copied, setCopied] = useState(false);
+  const toast = useToast();
+  return {
+    copied,
+    copy: async (text: string) => {
+      const ok = await copyText(text);
+      if (ok) {
+        setCopied(true);
+        toast("Copied to clipboard", "success");
+        setTimeout(() => setCopied(false), 1800);
+      } else toast("Couldn't copy. Select the text and copy it manually.", "error");
+    },
+  };
+}
+
+function UserMessage({ message, busy, onEdit, minimal }: Pick<Props, "message" | "busy" | "onEdit" | "minimal">) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(message.content);
+  const [expanded, setExpanded] = useState(false);
+  const { copied, copy } = useCopy();
+  const taRef = useRef<HTMLTextAreaElement>(null);
+  const long = message.content.length > 1500;
+
+  useEffect(() => {
+    if (!editing) return;
+    const ta = taRef.current;
+    if (!ta) return;
+    ta.focus();
+    ta.setSelectionRange(ta.value.length, ta.value.length);
+  }, [editing]);
+
+  useEffect(() => {
+    const ta = taRef.current;
+    if (!ta) return;
+    ta.style.height = "auto";
+    ta.style.height = `${Math.min(ta.scrollHeight, 400)}px`;
+  }, [draft, editing]);
+
+  if (editing) {
+    return (
+      <div className="animate-fade ml-auto w-full max-w-[92%] rounded-2xl border border-border-strong bg-bg-elevated p-3 shadow-soft sm:max-w-[80%]">
+        <label htmlFor={`edit-${message.id}`} className="sr-only">
+          Edit your prompt
+        </label>
+        <textarea
+          id={`edit-${message.id}`}
+          ref={taRef}
+          value={draft}
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") setEditing(false);
+            if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && draft.trim()) {
+              setEditing(false);
+              onEdit(message.id, draft.trim());
+            }
+          }}
+          className="thin-scroll block w-full resize-none bg-transparent text-base leading-6 text-fg focus:outline-none"
+        />
+        <div className="mt-2 flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setDraft(message.content);
+              setEditing(false);
+            }}
+            className="h-10 rounded-full px-4 text-sm font-medium text-fg-muted hover:bg-bg-muted hover:text-fg"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={!draft.trim() || busy}
+            onClick={() => {
+              setEditing(false);
+              onEdit(message.id, draft.trim());
+            }}
+            className="h-10 rounded-full bg-accent px-4 text-sm font-medium text-accent-fg hover:bg-accent-hover disabled:opacity-50"
+          >
+            Save & regenerate
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="group flex flex-col items-end">
+      <div className="relative max-w-[88%] rounded-3xl rounded-br-lg bg-user-bubble px-4 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap text-fg sm:max-w-[78%] sm:px-5 sm:text-base [overflow-wrap:anywhere]">
+        {long && !expanded ? message.content.slice(0, 1500) + "…" : message.content}
+        {long && (
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            className="mt-1 flex items-center gap-1 text-sm font-medium text-accent"
+          >
+            {expanded ? "Show less" : "Show more"}
+            <ChevronDown className={cn("h-4 w-4 transition-transform", expanded && "rotate-180")} />
+          </button>
+        )}
+      </div>
+      <div className="mt-1 flex items-center gap-0.5 opacity-100 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within:opacity-100 [@media(hover:hover)]:group-hover:opacity-100">
+        <span className="mr-1 hidden text-xs text-fg-subtle sm:inline">{formatTime(message.createdAt)}</span>
+        <ActionButton label={copied ? "Copied" : "Copy prompt"} onClick={() => copy(message.content)}>
+          {copied ? <Check className="h-4 w-4 text-success" /> : <Copy className="h-4 w-4" />}
+        </ActionButton>
+        {!busy && !minimal && (
+          <ActionButton label="Edit prompt" onClick={() => setEditing(true)}>
+            <Pencil className="h-4 w-4" />
+          </ActionButton>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function AssistantMessage({ message, isLast, streaming, busy, onRegenerate, onContinue, onNewChat, minimal }: Props) {
+  const { copied, copy } = useCopy();
+  const empty = !message.content;
+
+  return (
+    <div className="flex gap-3 sm:gap-4">
+      <div className="mt-0.5 hidden sm:block">
+        <LogoMark size={30} />
+      </div>
+      <div className="min-w-0 flex-1">
+        {empty && streaming ? (
+          <div className="flex h-8 items-center gap-2.5" role="status" aria-label="Generating response">
+            <span className="flex gap-1">
+              <span className="typing-dot h-2 w-2 rounded-full bg-accent" />
+              <span className="typing-dot h-2 w-2 rounded-full bg-accent" />
+              <span className="typing-dot h-2 w-2 rounded-full bg-accent" />
+            </span>
+            <span className="shimmer-text text-sm font-medium">Thinking…</span>
+          </div>
+        ) : (
+          !empty && <Markdown content={message.content} streaming={streaming} />
+        )}
+
+        {message.error && (
+          <div role="alert" className="mt-2 flex items-start gap-2.5 rounded-xl border border-danger/30 bg-danger-soft px-3.5 py-3 text-sm text-fg">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-danger" />
+            <div className="min-w-0 flex-1">
+              <p>{message.error}</p>
+              {isLast && !busy && (
+                <button type="button" onClick={onRegenerate} className="mt-2 inline-flex items-center gap-1.5 font-medium text-accent hover:underline">
+                  <RefreshCw className="h-3.5 w-3.5" /> Try again
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {message.incomplete && !streaming && !message.error && !minimal && (
+          <p className="mt-2 text-sm text-fg-subtle">
+            The response was cut off by the output limit.
+            {isLast && !busy && (
+              <button type="button" onClick={onContinue} className="ml-1 font-medium text-accent hover:underline">
+                Continue generating
+              </button>
+            )}
+          </p>
+        )}
+
+        {!streaming && !empty && (
+          <div className="animate-fade -ml-2 mt-2 flex flex-wrap items-center gap-0.5">
+            <ActionButton label={copied ? "Copied" : "Copy"} onClick={() => copy(message.content)} showText={isLast || minimal}>
+              {copied ? <Check className="h-4 w-4 text-success" /> : <Copy className="h-4 w-4" />}
+            </ActionButton>
+            {isLast && !busy && !minimal && (
+              <>
+                <ActionButton label="Regenerate" onClick={onRegenerate} showText>
+                  <RefreshCw className="h-4 w-4" />
+                </ActionButton>
+                <ActionButton label="Continue" onClick={onContinue} showText>
+                  <FastForward className="h-4 w-4" />
+                </ActionButton>
+                <ActionButton label="New chat" onClick={onNewChat} showText>
+                  <Plus className="h-4 w-4" />
+                </ActionButton>
+              </>
+            )}
+            {message.model && !minimal && <span className="ml-1.5 hidden text-xs text-fg-subtle sm:inline">{message.model}</span>}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export const Message = memo(function Message(props: Props) {
+  return (
+    <div className="animate-rise" data-role={props.message.role}>
+      {props.message.role === "user" ? <UserMessage {...props} /> : <AssistantMessage {...props} />}
+    </div>
+  );
+});

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <title>Offline · Inoventra AI</title>
+  <style>
+    :root { --bg:#fff; --fg:#16161d; --muted:#5b5b6b; --accent:#2b4bb4; --border:#e6e6eb; }
+    @media (prefers-color-scheme: dark) { :root { --bg:#111114; --fg:#ececf1; --muted:#a3a3b2; --accent:#8aa2ff; --border:#2a2a31; } }
+    * { box-sizing: border-box; }
+    body { margin:0; min-height:100dvh; display:flex; align-items:center; justify-content:center; padding:24px;
+      background:var(--bg); color:var(--fg); font:16px/1.5 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; text-align:center; }
+    .card { max-width:360px; }
+    .logo { width:64px; height:64px; margin:0 auto 20px; display:block; object-fit:contain; }
+    h1 { font-size:22px; margin:0 0 8px; }
+    p { color:var(--muted); margin:0 0 24px; }
+    button { height:44px; padding:0 20px; border-radius:12px; border:0; background:var(--accent); color:#fff; font:inherit; font-weight:600; cursor:pointer; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <img class="logo" src="/brand/inoventra-symbol.png" alt="Inoventra" />
+    <h1>You're offline</h1>
+    <p>Inoventra AI needs an internet connection to generate AI responses. Reconnect and try again.</p>
+    <button onclick="location.reload()">Try again</button>
+  </div>
+</body>
+</html>
