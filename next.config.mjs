@@ -1,5 +1,5 @@
-import type { NextConfig } from "next";
-
+// Plain JavaScript config on purpose: loading it needs no SWC compiler, so builds
+// also work on hosts whose Linux is too old for Next.js's native binaries.
 const isDev = process.env.NODE_ENV !== "production";
 
 const csp = [
@@ -17,7 +17,8 @@ const csp = [
   "object-src 'none'",
 ].join("; ");
 
-const nextConfig: NextConfig = {
+/** @type {import("next").NextConfig} */
+const nextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   async headers() {

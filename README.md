@@ -111,6 +111,9 @@ On touch keyboards Enter inserts a new line, so tap the send button to send.
 3. Add the environment variables, at minimum `OPENAI_API_KEY`, plus `ADMIN_PASSWORD` and `SESSION_SECRET` if the URL is public.
 4. Deploy. Streaming works out of the box, and `maxDuration` is set to 300s on the chat route. Your plan's function limits apply.
 
+### Shared hosting with an older Linux (e.g. Hostinger, cPanel)
+Builds use Webpack (`npm run build` → `next build --webpack`) and the config is plain JavaScript (`next.config.mjs`). If the host's Linux is too old for Next.js's native compiler (an error like `GLIBC_2.29 not found`), Next.js automatically falls back to the bundled WebAssembly compiler (`@next/swc-wasm-nodejs`), so the build still works, just a little slower. Use Node.js 20 or newer.
+
 ### Any Node server (VPS, Railway, Render, Fly.io)
 ```bash
 npm ci
