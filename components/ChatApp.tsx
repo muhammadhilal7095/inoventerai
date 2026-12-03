@@ -460,7 +460,7 @@ function ChatAppInner({ role = "admin", username = "admin" }: ChatAppProps) {
         isDesktop={isDesktop}
         authEnabled={Boolean(health?.authEnabled)}
         username={health?.username ?? username}
-        roleLabel={isAdmin ? "Admin" : "Member"}
+        roleLabel={isAdmin ? "Admin" : "AI Pro Subscription"}
         isAdmin={isAdmin}
         searchFocusSignal={searchSignal}
         onToggleCollapsed={toggleSidebar}

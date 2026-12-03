@@ -336,7 +336,7 @@ function ProfileMenu({
           {avatar}
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[15px] leading-tight font-medium text-fg">{username}</span>
-            <span className="block text-xs leading-tight text-fg-subtle">{roleLabel}</span>
+            <span className={cn("block truncate text-xs leading-tight", isAdmin ? "text-fg-subtle" : "font-medium text-accent")}>{roleLabel}</span>
           </span>
         </button>
       )}
