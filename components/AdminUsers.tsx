@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
-import { AlertTriangle, ArrowLeft, Check, Copy, KeyRound, Loader2, PlugZap, RefreshCw, ShieldCheck, Trash2, UserPlus, Users, Wand2 } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Check, Copy, KeyRound, Loader2, LogOut, MonitorSmartphone, PlugZap, RefreshCw, ShieldCheck, Trash2, UserPlus, Users, Wand2 } from "lucide-react";
 import { ApiConnectionCard } from "./ApiConnectionCard";
 import { TokenUsage } from "./TokenUsage";
 import { cn, copyText, formatTime } from "@/lib/utils";
@@ -14,6 +14,16 @@ interface PublicUser {
   createdAt: number;
   lastLoginAt?: number;
   monthlyTokenLimit?: number;
+  activeDevice?: { device: string; since: number; lastSeenAt: number };
+}
+
+function ago(ts: number): string {
+  const m = Math.floor((Date.now() - ts) / 60_000);
+  if (m < 5) return "active now";
+  if (m < 60) return `active ${m} min ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `active ${h} h ago`;
+  return `active ${Math.floor(h / 24)} d ago`;
 }
 
 const LIMIT_PRESETS = [
@@ -120,6 +130,16 @@ function UserRow({ user, onChanged, onCredentials }: { user: PublicUser; onChang
           {user.monthlyTokenLimit ? `Limit ${user.monthlyTokenLimit.toLocaleString("en-US")} tokens/month` : "No token limit"} · Added {formatTime(user.createdAt)} ·{" "}
           {user.lastLoginAt ? `Last sign-in ${formatTime(user.lastLoginAt)}` : "Never signed in"}
         </p>
+        <p className={cn("mt-1 flex items-center gap-1.5 text-xs", user.activeDevice ? "text-fg-muted" : "text-fg-subtle")}>
+          <MonitorSmartphone className={cn("h-3.5 w-3.5 shrink-0", user.activeDevice && "text-success")} />
+          {user.activeDevice ? (
+            <span>
+              Signed in on <b className="font-medium text-fg">{user.activeDevice.device}</b> · {ago(user.activeDevice.lastSeenAt)}
+            </span>
+          ) : (
+            <span>Not signed in on any device</span>
+          )}
+        </p>
       </div>
       {confirmDelete ? (
         <div className="flex items-center gap-2">
@@ -137,6 +157,18 @@ function UserRow({ user, onChanged, onCredentials }: { user: PublicUser; onChang
         </div>
       ) : (
         <div className="flex flex-wrap gap-1.5">
+          {user.activeDevice && (
+            <button
+              type="button"
+              disabled={!!busy}
+              onClick={() =>
+                run("signout", () => api(url, { method: "PATCH", body: JSON.stringify({ signOutDevice: true }) }), `${user.username} signed out. They can sign in on a new device now.`)
+              }
+              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-border px-3 text-sm font-medium text-fg hover:bg-bg-muted disabled:opacity-50"
+            >
+              {busy === "signout" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LogOut className="h-3.5 w-3.5" />} Sign out device
+            </button>
+          )}
           <button
             type="button"
             disabled={!!busy}

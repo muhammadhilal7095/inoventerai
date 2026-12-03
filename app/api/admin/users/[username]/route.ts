@@ -17,8 +17,9 @@ export async function PATCH(req: Request, ctx: Ctx) {
   const auth = await authorize(req, { admin: true });
   if (auth.response) return auth.response;
   const { username } = await ctx.params;
-  const body = (await req.json().catch(() => ({}))) as { password?: unknown; active?: unknown; monthlyTokenLimit?: unknown };
-  const patch: { password?: string; active?: boolean; monthlyTokenLimit?: number | null } = {};
+  const body = (await req.json().catch(() => ({}))) as { password?: unknown; active?: unknown; monthlyTokenLimit?: unknown; signOutDevice?: unknown };
+  const patch: { password?: string; active?: boolean; monthlyTokenLimit?: number | null; signOutDevice?: boolean } = {};
+  if (body.signOutDevice === true) patch.signOutDevice = true;
   if (body.monthlyTokenLimit === null || typeof body.monthlyTokenLimit === "number") patch.monthlyTokenLimit = body.monthlyTokenLimit;
   if (typeof body.password === "string") patch.password = body.password;
   if (typeof body.active === "boolean") patch.active = body.active;

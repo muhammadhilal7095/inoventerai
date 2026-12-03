@@ -12,6 +12,8 @@ export interface Session {
   r: Role;
   /** credential version — bumped on password reset to revoke old sessions */
   v: number;
+  /** device-session id (users only): must match the user's single active session */
+  sid?: string;
   exp: number;
 }
 

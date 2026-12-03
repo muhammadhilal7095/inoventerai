@@ -20,6 +20,7 @@ A fast, mobile-first AI chat portal powered by your own OpenAI API key. Type a p
   - They can't choose models, change system instructions, open Settings / API connection, or open the Admin portal.
   - They always use `OPENAI_MODEL` and the default instructions, even if they call the API directly.
   - Each user has their own rate limit.
+- **One device per user:** a user can be signed in on only one device (PC or phone) at a time. A sign-in from a second device is refused with "already signed in on another device (Chrome on Windows)". To switch, the user signs out on the first device, or the admin presses **Sign out device** in the Admin portal. Signing in again on the same device, password resets, disabling and the 30-day expiry all work as expected. The admin can use several devices.
 - **Instant lockout:** disabling, deleting or resetting a user's password signs them out right away.
 - **Token usage:** Admin portal → **Token usage** shows each user's requests, input tokens, output tokens and total for any month. Counts come from OpenAI's usage data; answers stopped mid-way are estimated at about 4 characters per token. Months reset on the 1st (UTC). Data is stored in `data/usage.json`.
 - **Monthly limits:** set a per-user token limit with the ✎ button in Token usage. Once a user reaches it, they're blocked until next month or until you raise it. The admin is never limited. The limit is checked before each request, so the last answer can go slightly over.

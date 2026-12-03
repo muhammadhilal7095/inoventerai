@@ -18,6 +18,16 @@ export interface StoredUser {
   lastLoginAt?: number;
   /** Max input+output tokens per calendar month. Undefined = unlimited. */
   monthlyTokenLimit?: number;
+  /** The one device this user is signed in on (single-device login). */
+  activeSession?: DeviceSession;
+}
+
+export interface DeviceSession {
+  id: string;
+  device: string;
+  createdAt: number;
+  lastSeenAt: number;
+  expiresAt: number;
 }
 
 export interface PublicUser {
@@ -26,6 +36,7 @@ export interface PublicUser {
   createdAt: number;
   lastLoginAt?: number;
   monthlyTokenLimit?: number;
+  activeDevice?: { device: string; since: number; lastSeenAt: number };
 }
 
 export class UserError extends Error {
@@ -93,7 +104,14 @@ const toPublic = (u: StoredUser): PublicUser => ({
   createdAt: u.createdAt,
   lastLoginAt: u.lastLoginAt,
   monthlyTokenLimit: u.monthlyTokenLimit,
+  activeDevice: isSessionLive(u.activeSession)
+    ? { device: u.activeSession!.device, since: u.activeSession!.createdAt, lastSeenAt: u.activeSession!.lastSeenAt }
+    : undefined,
 });
+
+export function isSessionLive(s: DeviceSession | undefined): s is DeviceSession {
+  return Boolean(s && s.expiresAt > Date.now());
+}
 
 export function normalizeUsername(name: string): string {
   return name.trim().toLowerCase();
@@ -136,7 +154,7 @@ export async function createUser(usernameRaw: string, password: string, monthlyT
 
 export async function updateUser(
   usernameRaw: string,
-  patch: { password?: string; active?: boolean; monthlyTokenLimit?: number | null },
+  patch: { password?: string; active?: boolean; monthlyTokenLimit?: number | null; signOutDevice?: boolean },
 ): Promise<PublicUser> {
   const username = normalizeUsername(usernameRaw);
   if (patch.monthlyTokenLimit != null) validateLimit(patch.monthlyTokenLimit);
@@ -150,6 +168,8 @@ export async function updateUser(
     const i = users.findIndex((u) => u.username === username);
     if (i < 0) throw new UserError("User not found.", 404);
     const u = { ...users[i] };
+    // Password change, disabling, or an explicit reset all free the user's device slot.
+    if (newHash || patch.active === false || patch.signOutDevice) delete u.activeSession;
     if (newHash) {
       Object.assign(u, newHash);
       u.version += 1; // signs out existing sessions
@@ -185,4 +205,90 @@ export async function verifyUser(usernameRaw: string, password: string): Promise
     result: undefined,
   })).catch(() => {});
   return user;
+}
+
+/**
+ * Claims the user's single device slot. Throws (409) if another device holds a live session,
+ * unless `replaceSid` proves the request comes from that same device.
+ */
+export async function startDeviceSession(usernameRaw: string, device: string, ttlMs: number, replaceSid?: string): Promise<string> {
+  const username = normalizeUsername(usernameRaw);
+  const id = randomBytes(18).toString("base64url");
+  return mutate(async (users) => {
+    const i = users.findIndex((u) => u.username === username);
+    if (i < 0) throw new UserError("User not found.", 404);
+    const current = users[i].activeSession;
+    if (isSessionLive(current) && current.id !== replaceSid) {
+      throw new UserError(
+        `This account is already signed in on another device (${current.device}). Sign out there first, or ask the admin to sign that device out.`,
+        409,
+      );
+    }
+    const now = Date.now();
+    users[i] = { ...users[i], activeSession: { id, device, createdAt: now, lastSeenAt: now, expiresAt: now + ttlMs } };
+    return { users, result: id };
+  });
+}
+
+/** Frees the device slot if `sid` still owns it (normal sign-out). */
+export async function endDeviceSession(usernameRaw: string, sid: string): Promise<void> {
+  const username = normalizeUsername(usernameRaw);
+  await mutate(async (users) => ({
+    users: users.map((u) => {
+      if (u.username !== username || u.activeSession?.id !== sid) return u;
+      const { activeSession: _drop, ...rest } = u;
+      void _drop;
+      return rest;
+    }),
+    result: undefined,
+  }));
+}
+
+const lastTouch = new Map<string, number>();
+/** Records activity at most every 5 minutes per session (cheap "last active" display). */
+export function touchDeviceSession(usernameRaw: string, sid: string): void {
+  const now = Date.now();
+  if (now - (lastTouch.get(sid) ?? 0) < 5 * 60_000) return;
+  lastTouch.set(sid, now);
+  const username = normalizeUsername(usernameRaw);
+  mutate(async (users) => ({
+    users: users.map((u) =>
+      u.username === username && u.activeSession?.id === sid ? { ...u, activeSession: { ...u.activeSession, lastSeenAt: now } } : u,
+    ),
+    result: undefined,
+  })).catch(() => {});
+}
+
+/** "Chrome on Windows", "Safari on iPhone", … from a User-Agent header. */
+export function describeDevice(ua: string | null): string {
+  const s = ua ?? "";
+  const os = /iPhone/.test(s)
+    ? "iPhone"
+    : /iPad/.test(s)
+      ? "iPad"
+      : /Android/.test(s)
+        ? "Android"
+        : /Windows/.test(s)
+          ? "Windows"
+          : /Mac OS X|Macintosh/.test(s)
+            ? "Mac"
+            : /CrOS/.test(s)
+              ? "Chromebook"
+              : /Linux/.test(s)
+                ? "Linux"
+                : "unknown device";
+  const browser = /Edg\//.test(s)
+    ? "Edge"
+    : /OPR\/|Opera/.test(s)
+      ? "Opera"
+      : /SamsungBrowser/.test(s)
+        ? "Samsung Internet"
+        : /Firefox|FxiOS/.test(s)
+          ? "Firefox"
+          : /Chrome|CriOS/.test(s)
+            ? "Chrome"
+            : /Safari/.test(s)
+              ? "Safari"
+              : "Browser";
+  return `${browser} on ${os}`;
 }

@@ -1,7 +1,7 @@
 import "server-only";
 import { cookies } from "next/headers";
 import { isAuthEnabled, OPEN_SESSION, readCookie, SESSION_COOKIE, verifySessionToken, type Session } from "./session";
-import { getUser } from "./users";
+import { getUser, isSessionLive, touchDeviceSession } from "./users";
 import { jsonError } from "./errors";
 
 /** Full session check: signature, expiry, and (for users) that the account still exists and is active. */
@@ -12,6 +12,9 @@ export async function resolveSession(token: string | undefined): Promise<Session
   if (s.r === "admin") return s;
   const user = await getUser(s.u);
   if (!user || !user.active || user.version !== s.v) return null;
+  // Single-device login: the token must belong to the user's one live device session.
+  if (!s.sid || !isSessionLive(user.activeSession) || user.activeSession.id !== s.sid) return null;
+  touchDeviceSession(user.username, s.sid);
   return s;
 }
 
