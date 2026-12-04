@@ -13,6 +13,36 @@ export interface ChatMessage {
   incomplete?: boolean;
   /** Set on assistant messages that are generated images (or are being generated). */
   image?: GeneratedImage;
+  /** Files attached to a user message. */
+  attachments?: Attachment[];
+  /** Tools the user turned on for this prompt (kept so Regenerate repeats them). */
+  options?: ToolOptions;
+  /** Web pages the answer cited. */
+  sources?: Source[];
+  /** Summary of the model's reasoning (Thinking / Deep research). */
+  reasoning?: string;
+  /** Live tool status while streaming. */
+  status?: "searching" | "searched";
+}
+
+export interface Attachment {
+  id: string;
+  source: "upload" | "generated";
+  kind: "image" | "pdf" | "text";
+  name: string;
+  url: string;
+  size?: number;
+}
+
+export interface ToolOptions {
+  webSearch?: boolean;
+  thinking?: boolean;
+  deepResearch?: boolean;
+}
+
+export interface Source {
+  url: string;
+  title: string;
 }
 
 export type ImageSize = "1024x1024" | "1536x1024" | "1024x1536";
@@ -52,7 +82,10 @@ export type StreamEvent =
   | { type: "meta"; model: string }
   | { type: "delta"; text: string }
   | { type: "done"; incomplete?: boolean; reason?: string; usage?: { input: number; output: number } }
-  | { type: "error"; code: string; message: string };
+  | { type: "error"; code: string; message: string }
+  | { type: "status"; status: "searching" | "searched" }
+  | { type: "reasoning"; text: string }
+  | { type: "source"; url: string; title: string };
 
 export interface HealthInfo {
   configured: boolean;

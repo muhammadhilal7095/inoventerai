@@ -1,7 +1,10 @@
 import type { StreamEvent } from "./types";
 
 export interface ChatPayload {
-  messages: { role: "user" | "assistant"; content: string }[];
+  messages: { role: "user" | "assistant"; content: string; attachments?: { id: string; source: "upload" | "generated" }[] }[];
+  webSearch?: boolean;
+  thinking?: boolean;
+  deepResearch?: boolean;
   model?: string;
   instructions?: string;
   temperature?: number;

@@ -8,11 +8,21 @@ import { authorize } from "@/lib/server/guard";
 import { chatRequestSchema } from "@/lib/server/validation";
 import { estimateTokens, recordUsage } from "@/lib/server/usage";
 import { monthlyLimitResponse } from "@/lib/server/limits";
+import { AttachmentError, buildInput } from "@/lib/server/chat-input";
 import type { StreamEvent } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
+
+const DEEP_RESEARCH_INSTRUCTIONS =
+  "\n\nDEEP RESEARCH MODE: Act as a careful research analyst. Search the web with several different queries, " +
+  "compare and cross-check sources, and prefer recent, authoritative ones. Then write a detailed, well-structured report: " +
+  "a short executive summary, sections with headings, key findings with numbers and dates where relevant, any disagreements " +
+  "between sources, and a final 'Sources' list. Cite sources inline as Markdown links.";
+
+const WEB_SEARCH_INSTRUCTIONS =
+  "\n\nWeb search is available. Use it for anything recent or factual you are not sure about, and cite sources as Markdown links.";
 
 const DEFAULT_INSTRUCTIONS =
   "You are a helpful, accurate and friendly AI assistant. Format answers with Markdown when it improves readability " +
@@ -77,15 +87,31 @@ export async function POST(req: Request) {
   const overLimit = await monthlyLimitResponse(auth.session);
   if (overLimit) return overLimit;
 
-  const instructions = input.instructions?.trim() || DEFAULT_INSTRUCTIONS;
-  const inputChars = instructions.length + input.messages.reduce((n, m) => n + m.content.length, 0);
+  const deep = Boolean(input.deepResearch);
+  const useSearch = deep || Boolean(input.webSearch);
+  const useThinking = deep || Boolean(input.thinking);
+  const instructions =
+    (input.instructions?.trim() || DEFAULT_INSTRUCTIONS) + (deep ? DEEP_RESEARCH_INSTRUCTIONS : useSearch ? WEB_SEARCH_INSTRUCTIONS : "");
+
+  let built: Awaited<ReturnType<typeof buildInput>>;
+  try {
+    built = await buildInput(input.messages, auth.session);
+  } catch (e) {
+    if (e instanceof AttachmentError) return jsonError({ status: 413, code: "attachments_too_large", message: e.message });
+    console.error("[chat] reading attachments failed:", e);
+    return jsonError({ status: 500, code: "attachments", message: "Couldn't read the attached files. Please attach them again." });
+  }
+  const inputChars = instructions.length + built.attachmentChars + input.messages.reduce((n, m) => n + m.content.length, 0);
+
   const base = {
     model,
     instructions,
-    input: input.messages.map((m) => ({ role: m.role, content: m.content })),
+    input: built.input,
     max_output_tokens: input.maxOutputTokens,
     store: false,
-    ...(input.temperature !== undefined && !isReasoningModel(model) ? { temperature: input.temperature } : {}),
+    ...(input.temperature !== undefined && !isReasoningModel(model) && !useThinking ? { temperature: input.temperature } : {}),
+    ...(useSearch ? { tools: [{ type: "web_search" as const, search_context_size: deep ? ("high" as const) : ("medium" as const) }] } : {}),
+    ...(useThinking ? { reasoning: { effort: "high" as const, summary: "auto" as const } } : {}),
   };
 
   const client = getOpenAI(rc.apiKey);
@@ -100,6 +126,15 @@ export async function POST(req: Request) {
         void _omit;
         return fn(rest as typeof base);
       }
+      // Models without reasoning controls: answer anyway, without the "Thinking" setting.
+      if (err instanceof OpenAI.BadRequestError && /reasoning/i.test(err.message) && "reasoning" in base) {
+        const { reasoning: _omit, ...rest } = base as typeof base & { reasoning?: unknown };
+        void _omit;
+        return fn(rest as typeof base);
+      }
+      if (err instanceof OpenAI.BadRequestError && /web_search|tool/i.test(err.message) && "tools" in base) {
+        throw Object.assign(new Error("web_search_unsupported"), { publicMessage: `Web search isn't available for the model "${model}".` });
+      }
       throw err;
     }
   }
@@ -112,8 +147,15 @@ export async function POST(req: Request) {
       );
       if (response.usage) void recordUsage(username, response.usage.input_tokens, response.usage.output_tokens);
       else void recordUsage(username, estimateTokens(inputChars), estimateTokens((response.output_text ?? "").length), true);
-      const events: StreamEvent[] = [
-        { type: "meta", model: response.model ?? model },
+      const events: StreamEvent[] = [{ type: "meta", model: response.model ?? model }];
+      for (const item of response.output ?? []) {
+        if (item.type === "reasoning") for (const sm of item.summary ?? []) events.push({ type: "reasoning", text: sm.text + "\n\n" });
+        if (item.type === "message")
+          for (const c of item.content)
+            if (c.type === "output_text")
+              for (const a of c.annotations ?? []) if (a.type === "url_citation") events.push({ type: "source", url: a.url, title: a.title });
+      }
+      events.push(
         { type: "delta", text: response.output_text ?? "" },
         {
           type: "done",
@@ -121,11 +163,12 @@ export async function POST(req: Request) {
           reason: response.incomplete_details?.reason ?? undefined,
           usage: response.usage ? { input: response.usage.input_tokens, output: response.usage.output_tokens } : undefined,
         },
-      ];
+      );
       return new Response(events.map((e) => JSON.stringify(e)).join("\n") + "\n", {
         headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store" },
       });
     } catch (err) {
+      if (err instanceof Error && "publicMessage" in err) return jsonError({ status: 400, code: "tool_unsupported", message: String(err.publicMessage) });
       const pub = toPublicError(err);
       if (pub.code === "internal") console.error("[chat] generation failed:", err);
       return jsonError(pub);
@@ -139,6 +182,7 @@ export async function POST(req: Request) {
       client.responses.create({ ...p, stream: true } as ResponseCreateParamsStreaming, { signal: req.signal }),
     );
   } catch (err) {
+    if (err instanceof Error && "publicMessage" in err) return jsonError({ status: 400, code: "tool_unsupported", message: String(err.publicMessage) });
     const pub = toPublicError(err);
     if (pub.code === "internal") console.error("[chat] failed to start stream:", err);
     return jsonError(pub);
@@ -152,9 +196,33 @@ export async function POST(req: Request) {
       let finished = false;
       let usage: { input: number; output: number } | null = null;
       let outputChars = 0;
+      const sentSources = new Set<string>();
+      const sendSource = (url: string, title: string) => {
+        if (!url || sentSources.has(url)) return;
+        sentSources.add(url);
+        send({ type: "source", url, title: title || url });
+      };
       try {
         for await (const event of upstream) {
           switch (event.type) {
+            case "response.web_search_call.in_progress":
+            case "response.web_search_call.searching":
+              send({ type: "status", status: "searching" });
+              break;
+            case "response.web_search_call.completed":
+              send({ type: "status", status: "searched" });
+              break;
+            case "response.reasoning_summary_text.delta":
+              if (event.delta) send({ type: "reasoning", text: event.delta });
+              break;
+            case "response.reasoning_summary_part.done":
+              send({ type: "reasoning", text: "\n\n" });
+              break;
+            case "response.output_text.annotation.added": {
+              const a = event.annotation as { type?: string; url?: string; title?: string };
+              if (a?.type === "url_citation" && a.url) sendSource(a.url, a.title ?? "");
+              break;
+            }
             case "response.output_text.delta":
               if (event.delta) {
                 outputChars += event.delta.length;
@@ -165,6 +233,11 @@ export async function POST(req: Request) {
             case "response.incomplete": {
               const r = event.response;
               if (r.usage) usage = { input: r.usage.input_tokens, output: r.usage.output_tokens };
+              // Collect any citations the stream didn't announce one by one.
+              for (const item of r.output ?? [])
+                if (item.type === "message")
+                  for (const c of item.content)
+                    if (c.type === "output_text") for (const a of c.annotations ?? []) if (a.type === "url_citation") sendSource(a.url, a.title);
               send({
                 type: "done",
                 incomplete: event.type === "response.incomplete",

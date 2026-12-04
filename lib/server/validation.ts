@@ -22,6 +22,10 @@ export const chatRequestSchema = z
         z.object({
           role: z.enum(["user", "assistant"]),
           content: z.string().max(LIMITS.maxMessageChars, "A message is too long (100,000 characters max)."),
+          attachments: z
+            .array(z.object({ id: z.string().regex(/^[A-Za-z0-9_-]{20,64}$/), source: z.enum(["upload", "generated"]) }))
+            .max(10, "Attach at most 10 files per message.")
+            .optional(),
         }),
       )
       .min(1, "Send at least one message.")
@@ -31,11 +35,14 @@ export const chatRequestSchema = z
     temperature: z.number().min(0).max(2).optional(),
     maxOutputTokens: z.number().int().min(16).max(LIMITS.maxOutputTokens).optional(),
     stream: z.boolean().optional().default(true),
+    webSearch: z.boolean().optional(),
+    thinking: z.boolean().optional(),
+    deepResearch: z.boolean().optional(),
   })
   .superRefine((val, ctx) => {
     const last = val.messages[val.messages.length - 1];
     if (!last) return;
-    if (last.role !== "user" || !last.content.trim()) {
+    if (last.role !== "user" || (!last.content.trim() && !last.attachments?.length)) {
       ctx.addIssue({ code: "custom", message: "The last message must be a non-empty prompt." });
     }
     const total = val.messages.reduce((n, m) => n + m.content.length, 0);

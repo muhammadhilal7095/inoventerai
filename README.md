@@ -26,6 +26,23 @@ A fast, mobile-first AI chat portal powered by your own OpenAI API key. Type a p
 - **Monthly limits:** set a per-user token limit with the ✎ button in Token usage. Once a user reaches it, they're blocked until next month or until you raise it. The admin is never limited. The limit is checked before each request, so the last answer can go slightly over.
 - **Storage:** accounts are saved in `data/users.json`, with passwords hashed using scrypt. This needs a writable disk (your computer, a VPS, or Railway/Render/Fly with a volume), so it won't work on Vercel. Back up the `data/` folder.
 
+## The + menu (tools & attachments)
+
+Press **+** in the prompt box:
+
+| Item | What it does |
+| --- | --- |
+| **Add photos & files** | Attach photos (PNG, JPG, WebP, GIF), PDFs and text/code files (txt, md, csv, json, py, js, …). Up to 10 per message. Drag & drop and paste also work. Large photos are shrunk in the browser before upload. |
+| **Add from library** | Re-attach images you created or uploaded earlier. |
+| **Create image** | Generate a picture (see below). |
+| **Web search** | The model searches the web (`web_search` tool) and lists its **Sources** under the answer. |
+| **Deep research** | Web search (high context) + extended thinking + research instructions: a detailed report with cited sources. Takes longer. |
+| **Sketch** | Draw on a canvas (colors, brush sizes, eraser, undo) and attach it as an image. |
+| **Thinking** | Higher reasoning effort for harder questions; a collapsible **Thought process** summary is shown. |
+| **OpenAI Platform** | Admin only: opens platform.openai.com for API keys, billing and usage. |
+
+Files are stored in `DATA_DIR/uploads`. Only the uploader (and the admin) can open them, and the server checks file contents (not just the name) before accepting them. Attachments stay in the conversation's context for follow-up questions. Web search calls are billed by OpenAI per search, in addition to tokens.
+
 ## Image generation
 
 - Press the **image button** (picture icon) in the prompt box, pick **Square, Landscape or Portrait**, describe the picture and send. Requests like "create an image of…", "draw…", "make a logo for…" or "tasveer banao" are also detected automatically.

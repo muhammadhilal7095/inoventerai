@@ -42,3 +42,23 @@ export async function readImage(id: string): Promise<{ meta: ImageMeta; data: Bu
     return null;
   }
 }
+
+/** The user's generated images, newest first. */
+export async function listUserImages(owner: string): Promise<ImageMeta[]> {
+  let names: string[] = [];
+  try {
+    names = (await fs.readdir(DIR)).filter((n) => n.endsWith(".json"));
+  } catch {
+    return [];
+  }
+  const out: ImageMeta[] = [];
+  for (const n of names) {
+    try {
+      const m = JSON.parse(await fs.readFile(path.join(DIR, n), "utf8")) as ImageMeta;
+      if (m.owner === owner) out.push(m);
+    } catch {
+      /* skip */
+    }
+  }
+  return out.sort((a, b) => b.createdAt - a.createdAt);
+}

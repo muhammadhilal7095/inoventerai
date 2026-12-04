@@ -1,7 +1,7 @@
 "use client";
 import { memo, useEffect, useRef, useState } from "react";
-import { AlertCircle, Check, ChevronDown, Copy, Download, FastForward, ImageIcon, Pencil, Plus, RefreshCw } from "lucide-react";
-import type { ChatMessage, GeneratedImage } from "@/lib/types";
+import { AlertCircle, Brain, Check, ChevronDown, Copy, Download, FastForward, FileText, Globe, ImageIcon, Pencil, Plus, RefreshCw } from "lucide-react";
+import type { Attachment, ChatMessage, GeneratedImage, Source } from "@/lib/types";
 import { cn, copyText, formatTime } from "@/lib/utils";
 import { Markdown } from "./Markdown";
 import { LogoMark } from "./Logo";
@@ -59,6 +59,99 @@ function useCopy() {
       } else toast("Couldn't copy. Select the text and copy it manually.", "error");
     },
   };
+}
+
+function AttachmentList({ items }: { items: Attachment[] }) {
+  return (
+    <div className="mb-1.5 flex max-w-[88%] flex-wrap justify-end gap-1.5 sm:max-w-[78%]">
+      {items.map((a) =>
+        a.kind === "image" ? (
+          <a key={a.id} href={a.url} target="_blank" rel="noopener noreferrer" title={a.name} className="block">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={a.url} alt={a.name} loading="lazy" className="h-28 w-28 rounded-2xl border border-border object-cover sm:h-36 sm:w-36" />
+          </a>
+        ) : (
+          <a
+            key={a.id}
+            href={a.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex h-14 max-w-60 items-center gap-2 rounded-2xl border border-border bg-bg-elevated px-3 hover:bg-bg-muted"
+          >
+            <span className={cn("flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-white", a.kind === "pdf" ? "bg-red-500" : "bg-accent")}>
+              <FileText className="h-4 w-4" />
+            </span>
+            <span className="min-w-0">
+              <span className="block truncate text-sm font-medium text-fg">{a.name}</span>
+              <span className="block text-xs text-fg-subtle uppercase">{a.kind === "pdf" ? "PDF" : "Text"}</span>
+            </span>
+          </a>
+        ),
+      )}
+    </div>
+  );
+}
+
+function domain(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, "");
+  } catch {
+    return url;
+  }
+}
+
+function Sources({ items }: { items: Source[] }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? items : items.slice(0, 6);
+  return (
+    <div className="mt-3">
+      <p className="mb-1.5 flex items-center gap-1.5 text-xs font-medium text-fg-subtle">
+        <Globe className="h-3.5 w-3.5" /> Sources
+      </p>
+      <div className="flex flex-wrap gap-1.5">
+        {shown.map((s, i) => (
+          <a
+            key={s.url}
+            href={s.url}
+            target="_blank"
+            rel="noopener noreferrer nofollow"
+            title={s.title}
+            className="inline-flex max-w-full items-center gap-1.5 rounded-full border border-border bg-bg-elevated py-1 pr-3 pl-1 text-xs text-fg-muted hover:border-border-strong hover:text-fg"
+          >
+            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent-soft text-[10px] font-semibold text-accent">{i + 1}</span>
+            <span className="max-w-48 truncate">{s.title && s.title !== s.url ? s.title : domain(s.url)}</span>
+            <span className="hidden text-fg-subtle sm:inline">· {domain(s.url)}</span>
+          </a>
+        ))}
+        {items.length > 6 && !all && (
+          <button type="button" onClick={() => setAll(true)} className="rounded-full px-2 py-1 text-xs font-medium text-accent hover:underline">
+            +{items.length - 6} more
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Reasoning({ text, live }: { text: string; live: boolean }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mb-3">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        className="inline-flex items-center gap-1.5 rounded-lg py-1 text-sm font-medium text-fg-muted hover:text-fg"
+      >
+        <Brain className="h-4 w-4 text-accent" />
+        <span className={cn(live && "shimmer-text")}>{live ? "Thinking…" : "Thought process"}</span>
+        <ChevronDown className={cn("h-4 w-4 transition-transform", open && "rotate-180")} />
+      </button>
+      {open && (
+        <div className="animate-fade mt-1 border-l-2 border-border pl-3 text-sm leading-relaxed whitespace-pre-wrap text-fg-muted">{text.trim()}</div>
+      )}
+    </div>
+  );
 }
 
 function UserMessage({ message, busy, onEdit, minimal }: Pick<Props, "message" | "busy" | "onEdit" | "minimal">) {
@@ -133,6 +226,8 @@ function UserMessage({ message, busy, onEdit, minimal }: Pick<Props, "message" |
 
   return (
     <div className="group flex flex-col items-end">
+      {message.attachments?.length ? <AttachmentList items={message.attachments} /> : null}
+      {message.content && (
       <div className="relative max-w-[88%] rounded-3xl rounded-br-lg bg-user-bubble px-4 py-2.5 text-[15px] leading-relaxed whitespace-pre-wrap text-fg sm:max-w-[78%] sm:px-5 sm:text-base [overflow-wrap:anywhere]">
         {long && !expanded ? message.content.slice(0, 1500) + "…" : message.content}
         {long && (
@@ -146,6 +241,7 @@ function UserMessage({ message, busy, onEdit, minimal }: Pick<Props, "message" |
           </button>
         )}
       </div>
+      )}
       <div className="mt-1 flex items-center gap-0.5 opacity-100 transition-opacity [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-focus-within:opacity-100 [@media(hover:hover)]:group-hover:opacity-100">
         <span className="mr-1 hidden text-xs text-fg-subtle sm:inline">{formatTime(message.createdAt)}</span>
         <ActionButton label={copied ? "Copied" : "Copy prompt"} onClick={() => copy(message.content)}>
@@ -217,9 +313,15 @@ function AssistantMessage({ message, isLast, streaming, busy, onRegenerate, onCo
         <LogoMark size={30} />
       </div>
       <div className="min-w-0 flex-1">
+        {message.reasoning && <Reasoning text={message.reasoning} live={streaming && empty} />}
         {image ? (
           <ImageResult image={image} pending={streaming} />
-        ) : empty && streaming ? (
+        ) : empty && streaming && message.status === "searching" ? (
+          <div className="flex h-8 items-center gap-2.5" role="status" aria-label="Searching the web">
+            <Globe className="h-4 w-4 animate-pulse text-accent" />
+            <span className="shimmer-text text-sm font-medium">Searching the web…</span>
+          </div>
+        ) : empty && streaming && message.reasoning ? null : empty && streaming ? (
           <div className="flex h-8 items-center gap-2.5" role="status" aria-label="Generating response">
             <span className="flex gap-1">
               <span className="typing-dot h-2 w-2 rounded-full bg-accent" />
@@ -231,6 +333,8 @@ function AssistantMessage({ message, isLast, streaming, busy, onRegenerate, onCo
         ) : (
           !empty && <Markdown content={message.content} streaming={streaming} />
         )}
+
+        {!!message.sources?.length && !streaming && <Sources items={message.sources} />}
 
         {message.error && (
           <div role="alert" className="mt-2 flex items-start gap-2.5 rounded-xl border border-danger/30 bg-danger-soft px-3.5 py-3 text-sm text-fg">
