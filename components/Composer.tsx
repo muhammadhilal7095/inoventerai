@@ -1,12 +1,31 @@
 "use client";
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { ArrowUp, Square, X } from "lucide-react";
+import { ArrowUp, ImagePlus, RectangleHorizontal, RectangleVertical, Square, SquareIcon, X } from "lucide-react";
+import type { ImageSize } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 export const MAX_PROMPT_CHARS = 100_000;
 
+export interface SubmitOptions {
+  /** Set when the user is in image mode. */
+  image?: { size: ImageSize };
+}
+
+const SHAPES: { size: ImageSize; label: string; icon: typeof SquareIcon }[] = [
+  { size: "1024x1024", label: "Square", icon: SquareIcon },
+  { size: "1536x1024", label: "Landscape", icon: RectangleHorizontal },
+  { size: "1024x1536", label: "Portrait", icon: RectangleVertical },
+];
+
 interface Props {
-  onSubmit: (text: string) => void;
+  onSubmit: (text: string, opts: SubmitOptions) => void;
+  /** Show the image-generation button. */
+  imagesEnabled?: boolean;
+  /** Image mode lives in the parent so it survives the composer moving (empty state → chat). */
+  imageMode?: boolean;
+  onImageModeChange?: (on: boolean) => void;
+  imageSize?: ImageSize;
+  onImageSizeChange?: (size: ImageSize) => void;
   onStop: () => void;
   busy: boolean;
   enterToSend: boolean;
@@ -25,10 +44,26 @@ function isTouchOnly() {
 }
 
 export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
-  { onSubmit, onStop, busy, enterToSend, disabledReason, showHint },
+  {
+    onSubmit,
+    onStop,
+    busy,
+    enterToSend,
+    disabledReason,
+    showHint,
+    imagesEnabled,
+    imageMode: imageModeProp = false,
+    onImageModeChange,
+    imageSize = "1024x1024",
+    onImageSizeChange,
+  },
   ref,
 ) {
   const [text, setText] = useState("");
+  const imageMode = Boolean(imagesEnabled && imageModeProp);
+  const setImageMode = (fn: boolean | ((v: boolean) => boolean)) =>
+    onImageModeChange?.(typeof fn === "function" ? fn(imageMode) : fn);
+  const setImageSize = (size: ImageSize) => onImageSizeChange?.(size);
   const taRef = useRef<HTMLTextAreaElement>(null);
 
   useImperativeHandle(ref, () => ({
@@ -54,7 +89,7 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
 
   function submit() {
     if (!canSend) return;
-    onSubmit(trimmed);
+    onSubmit(trimmed, imageMode ? { image: { size: imageSize } } : {});
     setText("");
     // Keep the keyboard open on desktop; on phones, blur so the answer is visible.
     if (isTouchOnly()) taRef.current?.blur();
@@ -77,6 +112,38 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
 
   return (
     <div className="mx-auto w-full max-w-3xl">
+      {imageMode && (
+        <div className="animate-fade mb-2 flex flex-wrap items-center gap-1.5 px-1">
+          <span className="inline-flex h-8 items-center gap-1.5 rounded-full bg-accent-soft px-3 text-xs font-semibold text-accent">
+            <ImagePlus className="h-3.5 w-3.5" /> Create image
+          </span>
+          <div className="flex gap-1" role="radiogroup" aria-label="Image shape">
+            {SHAPES.map(({ size, label, icon: Icon }) => (
+              <button
+                key={size}
+                type="button"
+                role="radio"
+                aria-checked={imageSize === size}
+                onClick={() => setImageSize(size)}
+                className={cn(
+                  "inline-flex h-8 items-center gap-1.5 rounded-full border px-2.5 text-xs font-medium transition-colors",
+                  imageSize === size ? "border-accent text-accent" : "border-border text-fg-muted hover:bg-bg-muted hover:text-fg",
+                )}
+              >
+                <Icon className="h-3.5 w-3.5" /> {label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => setImageMode(false)}
+            aria-label="Leave image mode"
+            className="ml-auto inline-flex h-8 w-8 items-center justify-center rounded-full text-fg-subtle hover:bg-bg-muted hover:text-fg"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -88,6 +155,25 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
           tooLong && "border-danger focus-within:border-danger",
         )}
       >
+        {imagesEnabled && (
+          <button
+            type="button"
+            onClick={() => {
+              setImageMode((v) => !v);
+              taRef.current?.focus();
+            }}
+            aria-pressed={imageMode}
+            aria-label={imageMode ? "Switch back to chat" : "Create an image"}
+            data-tip={imageMode ? "Back to chat" : "Create image"}
+            data-tip-pos="top"
+            className={cn(
+              "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-colors",
+              imageMode ? "bg-accent-soft text-accent" : "text-fg-muted hover:bg-bg-muted hover:text-fg",
+            )}
+          >
+            <ImagePlus className="h-5 w-5" />
+          </button>
+        )}
         <label htmlFor="prompt" className="sr-only">
           Your prompt
         </label>
@@ -98,12 +184,13 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
           onChange={(e) => setText(e.target.value)}
           onKeyDown={onKeyDown}
           rows={1}
-          placeholder="Ask anything"
+          placeholder={imageMode ? "Describe your image" : "Ask anything"}
           aria-describedby="composer-hint"
           enterKeyHint={isTouchOnly() ? "enter" : "send"}
           className={cn(
-            "thin-scroll block max-h-[38dvh] min-h-11 flex-1 resize-none bg-transparent py-2.5 pr-1 pl-3 text-base leading-6 text-fg",
+            "thin-scroll block max-h-[38dvh] min-h-11 flex-1 resize-none bg-transparent py-2.5 pr-1 text-base leading-6 text-fg",
             "placeholder:text-fg-subtle focus:outline-none sm:max-h-[320px] sm:text-[17px]",
+            imagesEnabled ? "pl-1" : "pl-3",
           )}
         />
         {text.length > 2000 && (
@@ -141,8 +228,8 @@ export const Composer = forwardRef<ComposerHandle, Props>(function Composer(
           <button
             type="submit"
             disabled={!canSend}
-            aria-label="Generate response"
-            data-tip="Generate"
+            aria-label={imageMode ? "Create image" : "Generate response"}
+            data-tip={imageMode ? "Create image" : "Generate"}
             data-tip-pos="top"
             className={cn(
               "inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition-all active:scale-95",

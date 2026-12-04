@@ -26,6 +26,13 @@ A fast, mobile-first AI chat portal powered by your own OpenAI API key. Type a p
 - **Monthly limits:** set a per-user token limit with the ✎ button in Token usage. Once a user reaches it, they're blocked until next month or until you raise it. The admin is never limited. The limit is checked before each request, so the last answer can go slightly over.
 - **Storage:** accounts are saved in `data/users.json`, with passwords hashed using scrypt. This needs a writable disk (your computer, a VPS, or Railway/Render/Fly with a volume), so it won't work on Vercel. Back up the `data/` folder.
 
+## Image generation
+
+- Press the **image button** (picture icon) in the prompt box, pick **Square, Landscape or Portrait**, describe the picture and send. Requests like "create an image of…", "draw…", "make a logo for…" or "tasveer banao" are also detected automatically.
+- Uses `OPENAI_IMAGE_MODEL` (default `gpt-image-2`). Set `IMAGE_GENERATION=off` to turn it off for everyone.
+- Images are saved on the server in `DATA_DIR/images` (WebP). Only the person who made an image, and the admin, can open it. Each image has a **Download** button.
+- Image tokens count toward monthly usage and per-user limits. Image requests are limited to 6 per minute per user.
+
 ## Features
 
 - **Streaming answers:** text appears word by word, and you can stop at any time (Esc or the ■ button).

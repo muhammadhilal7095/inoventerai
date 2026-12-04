@@ -11,6 +11,18 @@ export interface ChatMessage {
   error?: string;
   /** True when the model stopped early (e.g. output token limit). */
   incomplete?: boolean;
+  /** Set on assistant messages that are generated images (or are being generated). */
+  image?: GeneratedImage;
+}
+
+export type ImageSize = "1024x1024" | "1536x1024" | "1024x1536";
+
+export interface GeneratedImage {
+  prompt: string;
+  size: ImageSize;
+  /** Served path (/api/images/<id>) once ready. */
+  url?: string;
+  model?: string;
 }
 
 export interface Conversation {
@@ -49,6 +61,7 @@ export interface HealthInfo {
   allowedModels: string[];
   authEnabled: boolean;
   rateLimitPerMinute: number;
+  imagesEnabled: boolean;
   username: string;
   role: "admin" | "user";
 }

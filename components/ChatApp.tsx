@@ -1,15 +1,15 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Menu, SquarePen, Star, WifiOff } from "lucide-react";
-import type { ChatMessage, Conversation, HealthInfo, Settings } from "@/lib/types";
+import type { ChatMessage, Conversation, GeneratedImage, HealthInfo, ImageSize, Settings } from "@/lib/types";
 import { conversationsKey, DEFAULT_SETTINGS, loadConversations, loadSettings, saveConversations, saveSettings } from "@/lib/storage";
 import { ChatError, streamChat, type ChatPayload } from "@/lib/stream";
-import { cn, titleFromPrompt, uid } from "@/lib/utils";
+import { cn, looksLikeImageRequest, titleFromPrompt, uid } from "@/lib/utils";
 import { useMediaQuery } from "@/hooks/useMediaQuery";
 import { useVisualViewport } from "@/hooks/useVisualViewport";
 import { Sidebar } from "./Sidebar";
 import { ModelPicker } from "./ModelPicker";
-import { Composer, type ComposerHandle } from "./Composer";
+import { Composer, type ComposerHandle, type SubmitOptions } from "./Composer";
 import { EmptyState } from "./EmptyState";
 import { MessageList } from "./MessageList";
 import { SettingsDialog, type SettingsTab } from "./SettingsDialog";
@@ -208,8 +208,12 @@ function ChatAppInner({ role = "admin", username = "admin" }: ChatAppProps) {
 
       const payload: ChatPayload = {
         messages: history
-          .filter((m) => m.content.trim() && !(m.role === "assistant" && m.error && !m.content))
-          .map((m) => ({ role: m.role, content: m.content })),
+          .filter((m) => m.content.trim() || m.image?.url)
+          .map((m) => ({
+            role: m.role,
+            // The text model can't see pictures; tell it an image was made for that request.
+            content: m.image ? `[An image was generated for this request: "${m.image.prompt.slice(0, 500)}"]` : m.content,
+          })),
         ...(isAdmin
           ? {
               model: settings.model || undefined,
@@ -263,14 +267,69 @@ function ChatAppInner({ role = "admin", username = "admin" }: ChatAppProps) {
     [settings, isAdmin, updateMessage, updateConversation],
   );
 
+  const runImageGeneration = useCallback(
+    async (convId: string, assistantId: string, image: GeneratedImage) => {
+      const controller = new AbortController();
+      abortRef.current = controller;
+      setGen({ convId, msgId: assistantId });
+      let error: string | undefined;
+      try {
+        const res = await fetch("/api/images", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ prompt: image.prompt, size: image.size }),
+          signal: controller.signal,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.status === 401) window.location.href = "/login";
+        if (!res.ok) throw new ChatError(data?.error?.message ?? `Image request failed (${res.status}).`, data?.error?.code ?? "http");
+        updateMessage(convId, assistantId, (m) => ({ ...m, model: data.model, image: { ...image, url: data.url, model: data.model } }));
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          error =
+            err instanceof ChatError
+              ? err.message
+              : !navigator.onLine
+                ? "You're offline. Reconnect to create images."
+                : "Couldn't create the image. Please try again.";
+        } else error = "Image creation stopped.";
+      } finally {
+        updateMessage(convId, assistantId, (m) => ({ ...m, error }));
+        updateConversation(convId, (c) => ({ ...c, updatedAt: Date.now() }));
+        if (abortRef.current === controller) abortRef.current = null;
+        setGen((g) => (g?.msgId === assistantId ? null : g));
+      }
+    },
+    [updateMessage, updateConversation],
+  );
+
+  /** Runs the right generator for a new assistant message (text answer or image). */
+  const generateFor = useCallback(
+    (convId: string, history: ChatMessage[], asst: ChatMessage) => {
+      if (asst.image) runImageGeneration(convId, asst.id, asst.image);
+      else runGeneration(convId, history, asst.id);
+    },
+    [runGeneration, runImageGeneration],
+  );
+
   const stop = useCallback(() => abortRef.current?.abort(), []);
+  const imagesEnabled = Boolean(health?.imagesEnabled);
+  const [imageMode, setImageMode] = useState(false);
+  const [imageSize, setImageSize] = useState<ImageSize>("1024x1024");
 
   const send = useCallback(
-    (text: string) => {
+    (text: string, opts: SubmitOptions = {}) => {
       if (busy || !text.trim()) return;
       const now = Date.now();
+      const wantsImage = opts.image ?? (imagesEnabled && looksLikeImageRequest(text) ? { size: "1024x1024" as const } : undefined);
       const userMsg: ChatMessage = { id: uid(), role: "user", content: text, createdAt: now };
-      const asstMsg: ChatMessage = { id: uid(), role: "assistant", content: "", createdAt: now };
+      const asstMsg: ChatMessage = {
+        id: uid(),
+        role: "assistant",
+        content: "",
+        createdAt: now,
+        ...(wantsImage ? { image: { prompt: text, size: wantsImage.size } } : {}),
+      };
       const existing = activeId ? convsRef.current.find((c) => c.id === activeId) : undefined;
 
       let convId: string;
@@ -291,9 +350,9 @@ function ChatAppInner({ role = "admin", username = "admin" }: ChatAppProps) {
         setConversations((list) => [conv, ...list]);
         setActiveId(convId);
       }
-      runGeneration(convId, history, asstMsg.id);
+      generateFor(convId, history, asstMsg);
     },
-    [busy, activeId, runGeneration, updateConversation],
+    [busy, activeId, imagesEnabled, generateFor, updateConversation],
   );
 
   const regenerate = useCallback(() => {
@@ -301,12 +360,19 @@ function ChatAppInner({ role = "admin", username = "admin" }: ChatAppProps) {
     const msgs = active.messages;
     const last = msgs[msgs.length - 1];
     if (!last) return;
-    const newAsst: ChatMessage = { id: uid(), role: "assistant", content: "", createdAt: Date.now() };
+    const prevImage = last.role === "assistant" ? last.image : undefined;
+    const newAsst: ChatMessage = {
+      id: uid(),
+      role: "assistant",
+      content: "",
+      createdAt: Date.now(),
+      ...(prevImage ? { image: { prompt: prevImage.prompt, size: prevImage.size } } : {}),
+    };
     const base = last.role === "assistant" ? msgs.slice(0, -1) : msgs;
     if (!base.length || base[base.length - 1].role !== "user") return;
     updateConversation(active.id, (c) => ({ ...c, messages: [...base, newAsst], updatedAt: Date.now() }));
-    runGeneration(active.id, base, newAsst.id);
-  }, [busy, active, runGeneration, updateConversation]);
+    generateFor(active.id, base, newAsst);
+  }, [busy, active, generateFor, updateConversation]);
 
   const editPrompt = useCallback(
     (msgId: string, content: string) => {
@@ -315,16 +381,23 @@ function ChatAppInner({ role = "admin", username = "admin" }: ChatAppProps) {
       if (idx < 0) return;
       const edited: ChatMessage = { ...active.messages[idx], content, createdAt: Date.now() };
       const base = [...active.messages.slice(0, idx), edited];
-      const newAsst: ChatMessage = { id: uid(), role: "assistant", content: "", createdAt: Date.now() };
+      const prevImage = active.messages[idx + 1]?.image;
+      const newAsst: ChatMessage = {
+        id: uid(),
+        role: "assistant",
+        content: "",
+        createdAt: Date.now(),
+        ...(prevImage ? { image: { prompt: content, size: prevImage.size } } : {}),
+      };
       updateConversation(active.id, (c) => ({
         ...c,
         title: idx === 0 ? titleFromPrompt(content) : c.title,
         messages: [...base, newAsst],
         updatedAt: Date.now(),
       }));
-      runGeneration(active.id, base, newAsst.id);
+      generateFor(active.id, base, newAsst);
     },
-    [busy, active, runGeneration, updateConversation],
+    [busy, active, generateFor, updateConversation],
   );
 
   const continueChat = useCallback(() => send(CONTINUE_PROMPT), [send]);
@@ -432,6 +505,11 @@ function ChatAppInner({ role = "admin", username = "admin" }: ChatAppProps) {
     <Composer
       ref={composerRef}
       onSubmit={send}
+      imagesEnabled={imagesEnabled}
+      imageMode={imageMode}
+      onImageModeChange={setImageMode}
+      imageSize={imageSize}
+      onImageSizeChange={setImageSize}
       onStop={stop}
       busy={busy}
       enterToSend={settings.enterToSend}

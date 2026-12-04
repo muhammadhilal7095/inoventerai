@@ -62,3 +62,17 @@ export async function copyText(text: string): Promise<boolean> {
 }
 
 export const isMac = () => typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+
+/**
+ * True for prompts that clearly ask for a picture, e.g. "create an image of…",
+ * "draw a cat", "make a logo for my bakery", "ek tasveer banao". Questions like
+ * "how do I create a logo?" don't match (the request must lead the sentence).
+ */
+export function looksLikeImageRequest(text: string): boolean {
+  const t = text.trim().toLowerCase();
+  if (/^\/(image|img|imagine)\b/.test(t)) return true;
+  const english =
+    /^(please\s+|can you\s+|could you\s+|pls\s+)?(generate|create|make|draw|design|paint|render|illustrate|sketch|produce|give me)\s+(me\s+)?(an?\s+|the\s+|some\s+)?([\w'-]+\s+){0,3}(image|images|picture|pictures|pic|photo|photograph|logo|poster|illustration|drawing|banner|wallpaper|artwork|icon|thumbnail|portrait|painting|sticker|flyer)\b/;
+  const urdu = /\b(image|tasveer|tasweer|picture|pic|photo|logo|poster|banner)\b.*\b(banao|bana do|bana den|bnao|bna do|generate karo|create karo)\b/;
+  return english.test(t) || urdu.test(t) || /^draw\s+/.test(t);
+}

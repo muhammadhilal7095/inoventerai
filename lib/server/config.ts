@@ -35,6 +35,13 @@ export const serverConfig = {
   get timeoutMs() {
     return int(process.env.OPENAI_TIMEOUT_MS, 120_000);
   },
+  /** Image model; IMAGE_GENERATION=off turns the feature off. */
+  get imageModel() {
+    return process.env.OPENAI_IMAGE_MODEL?.trim() || "gpt-image-2";
+  },
+  get imagesEnabled() {
+    return !/^(off|false|0|no)$/i.test(process.env.IMAGE_GENERATION?.trim() ?? "");
+  },
   get rateLimitPerMinute() {
     return int(process.env.RATE_LIMIT_PER_MINUTE, 20);
   },

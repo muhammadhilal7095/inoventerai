@@ -43,6 +43,9 @@ export function toPublicError(err: unknown): PublicError {
   }
   if (err instanceof OpenAI.BadRequestError) {
     const msg = err.message || "";
+    if (/safety|moderation|content policy|not allowed by our/i.test(msg)) {
+      return { status: 400, code: "content_blocked", message: "OpenAI's safety system declined this request. Try describing it differently." };
+    }
     if (/context|too long|maximum.*tokens/i.test(msg)) {
       return { status: 400, code: "context_length", message: "This conversation is too long for the model. Start a new chat or shorten your message." };
     }

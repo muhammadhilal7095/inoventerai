@@ -6,8 +6,8 @@ import { jsonError, toPublicError } from "@/lib/server/errors";
 import { clientIp, rateLimit } from "@/lib/server/rate-limit";
 import { authorize } from "@/lib/server/guard";
 import { chatRequestSchema } from "@/lib/server/validation";
-import { getUser } from "@/lib/server/users";
-import { estimateTokens, getUserMonthTotal, recordUsage } from "@/lib/server/usage";
+import { estimateTokens, recordUsage } from "@/lib/server/usage";
+import { monthlyLimitResponse } from "@/lib/server/limits";
 import type { StreamEvent } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -74,16 +74,8 @@ export async function POST(req: Request) {
 
   // Monthly token limit (users only; the admin is unlimited).
   const username = auth.session.u;
-  if (!isAdmin) {
-    const limitTokens = (await getUser(username))?.monthlyTokenLimit;
-    if (limitTokens && (await getUserMonthTotal(username)) >= limitTokens) {
-      return jsonError({
-        status: 429,
-        code: "monthly_limit",
-        message: `You've reached your monthly limit of ${limitTokens.toLocaleString("en-US")} tokens. It resets at the start of next month. Ask the admin if you need more.`,
-      });
-    }
-  }
+  const overLimit = await monthlyLimitResponse(auth.session);
+  if (overLimit) return overLimit;
 
   const instructions = input.instructions?.trim() || DEFAULT_INSTRUCTIONS;
   const inputChars = instructions.length + input.messages.reduce((n, m) => n + m.content.length, 0);

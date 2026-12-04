@@ -1,7 +1,7 @@
 "use client";
 import { memo, useEffect, useRef, useState } from "react";
-import { AlertCircle, Check, ChevronDown, Copy, FastForward, Pencil, Plus, RefreshCw } from "lucide-react";
-import type { ChatMessage } from "@/lib/types";
+import { AlertCircle, Check, ChevronDown, Copy, Download, FastForward, ImageIcon, Pencil, Plus, RefreshCw } from "lucide-react";
+import type { ChatMessage, GeneratedImage } from "@/lib/types";
 import { cn, copyText, formatTime } from "@/lib/utils";
 import { Markdown } from "./Markdown";
 import { LogoMark } from "./Logo";
@@ -161,9 +161,55 @@ function UserMessage({ message, busy, onEdit, minimal }: Pick<Props, "message" |
   );
 }
 
+const ASPECT: Record<GeneratedImage["size"], string> = {
+  "1024x1024": "aspect-square w-full max-w-[min(100%,440px)]",
+  "1536x1024": "aspect-[3/2] w-full max-w-[min(100%,560px)]",
+  "1024x1536": "aspect-[2/3] w-full max-w-[min(100%,340px)]",
+};
+
+/** A generated image, or its loading placeholder while it's being created. */
+function ImageResult({ image, pending }: { image: GeneratedImage; pending: boolean }) {
+  const [loaded, setLoaded] = useState(false);
+  if (!image.url) {
+    if (!pending) return null;
+    return (
+      <div
+        role="status"
+        aria-label="Creating image"
+        className={cn(ASPECT[image.size], "relative flex flex-col items-center justify-center gap-3 overflow-hidden rounded-2xl border border-border bg-bg-subtle")}
+      >
+        <div className="absolute inset-0 animate-pulse bg-gradient-to-br from-accent-soft via-transparent to-accent-soft" />
+        <ImageIcon className="relative h-8 w-8 text-accent" />
+        <div className="relative px-6 text-center">
+          <p className="shimmer-text text-sm font-medium">Creating image…</p>
+          <p className="mt-1 text-xs text-fg-subtle">This usually takes 20–60 seconds.</p>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <a
+      href={image.url}
+      target="_blank"
+      rel="noopener noreferrer"
+      title="Open full size"
+      className={cn(ASPECT[image.size], "block overflow-hidden rounded-2xl border border-border bg-bg-subtle", !loaded && "animate-pulse")}
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={image.url}
+        alt={image.prompt}
+        onLoad={() => setLoaded(true)}
+        className={cn("h-full w-full object-cover transition-opacity duration-300", loaded ? "opacity-100" : "opacity-0")}
+      />
+    </a>
+  );
+}
+
 function AssistantMessage({ message, isLast, streaming, busy, onRegenerate, onContinue, onNewChat, minimal }: Props) {
   const { copied, copy } = useCopy();
   const empty = !message.content;
+  const image = message.image;
 
   return (
     <div className="flex gap-3 sm:gap-4">
@@ -171,7 +217,9 @@ function AssistantMessage({ message, isLast, streaming, busy, onRegenerate, onCo
         <LogoMark size={30} />
       </div>
       <div className="min-w-0 flex-1">
-        {empty && streaming ? (
+        {image ? (
+          <ImageResult image={image} pending={streaming} />
+        ) : empty && streaming ? (
           <div className="flex h-8 items-center gap-2.5" role="status" aria-label="Generating response">
             <span className="flex gap-1">
               <span className="typing-dot h-2 w-2 rounded-full bg-accent" />
@@ -209,7 +257,30 @@ function AssistantMessage({ message, isLast, streaming, busy, onRegenerate, onCo
           </p>
         )}
 
-        {!streaming && !empty && (
+        {!streaming && image?.url && (
+          <div className="animate-fade -ml-2 mt-2 flex flex-wrap items-center gap-0.5">
+            <a
+              href={`${image.url}?download=1`}
+              download
+              className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-2 text-[13px] font-medium text-fg-muted transition-colors hover:bg-bg-muted hover:text-fg"
+            >
+              <Download className="h-4 w-4" /> Download
+            </a>
+            {isLast && !busy && !minimal && (
+              <>
+                <ActionButton label="Regenerate" onClick={onRegenerate} showText>
+                  <RefreshCw className="h-4 w-4" />
+                </ActionButton>
+                <ActionButton label="New chat" onClick={onNewChat} showText>
+                  <Plus className="h-4 w-4" />
+                </ActionButton>
+              </>
+            )}
+            {image.model && !minimal && <span className="ml-1.5 hidden text-xs text-fg-subtle sm:inline">{image.model}</span>}
+          </div>
+        )}
+
+        {!streaming && !empty && !image && (
           <div className="animate-fade -ml-2 mt-2 flex flex-wrap items-center gap-0.5">
             <ActionButton label={copied ? "Copied" : "Copy"} onClick={() => copy(message.content)} showText={isLast || minimal}>
               {copied ? <Check className="h-4 w-4 text-success" /> : <Copy className="h-4 w-4" />}

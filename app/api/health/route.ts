@@ -21,6 +21,7 @@ export async function GET(req: Request) {
     allowedModels: serverConfig.allowedModels,
     authEnabled: isAuthEnabled(),
     rateLimitPerMinute: serverConfig.rateLimitPerMinute,
+    imagesEnabled: serverConfig.imagesEnabled,
     username: auth.session.u,
     role: auth.session.r,
   };

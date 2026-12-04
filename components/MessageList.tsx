@@ -34,7 +34,8 @@ export function MessageList({ conversationId, messages, streamingId, busy, onEdi
   }, [conversationId, scrollToBottom]);
 
   // Follow the stream only while the user is near the bottom.
-  const lastContent = messages[messages.length - 1]?.content;
+  const lastMsg = messages[messages.length - 1];
+  const lastContent = `${lastMsg?.content ?? ""}${lastMsg?.image?.url ?? ""}${lastMsg?.error ?? ""}`;
   useEffect(() => {
     if (stickRef.current) scrollToBottom();
   }, [messages.length, lastContent, scrollToBottom]);
