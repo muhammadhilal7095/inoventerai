@@ -71,12 +71,12 @@ export function StorageCard() {
             {ok ? <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-success" /> : <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-danger" />}
             <div className="min-w-0 text-sm">
               <p className="font-medium text-fg">
-                {db ? (ok ? "Database connected" : "Can't reach the database") : ok ? "Saving works" : "The server can't save data"}
+                {db ? (ok ? `Database connected (${status.dir.replace(" (DATABASE_URL)", "")})` : "Can't reach the database") : ok ? "Saving works" : "The server can't save data"}
               </p>
               <p className="mt-0.5 text-xs leading-relaxed text-fg-muted">
                 {db
                   ? ok
-                    ? "Users, logins, the API key, token usage, images and uploads are stored in PostgreSQL, so redeploys never erase them."
+                    ? `Users, logins, the API key, token usage, images and uploads are stored in ${status.dir.replace(" (DATABASE_URL)", "")}, so redeploys never erase them.`
                     : status.error
                   : ok
                     ? "Users, the API key, settings and token usage are saved in:"

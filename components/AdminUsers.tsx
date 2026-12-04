@@ -284,8 +284,8 @@ function AdminUsersInner({ authEnabled, adminName }: { authEnabled: boolean; adm
             <ShieldCheck className="h-6 w-6 text-accent" /> Admin portal
           </h1>
           <p className="mt-1.5 text-sm leading-relaxed text-fg-muted">
-            Connect your OpenAI API key, see how many tokens each user uses per month, and manage who can use the portal. Users only see a simple screen with a prompt box and the AI&apos;s
-            answer: no settings, model choice or chat history.
+            Connect your OpenAI API key, see how many tokens each user uses per month, and manage who can use the portal. Users get the chat with their own history and the + tools, but no
+            settings, model choice, API key or admin pages.
           </p>
         </div>
 
