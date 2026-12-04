@@ -1,6 +1,7 @@
 import "server-only";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { DATA_DIR } from "./storage";
 import { randomBytes } from "node:crypto";
 
 /**
@@ -19,7 +20,6 @@ interface UsageFile {
   months: Record<string, Record<string, UsageCounter>>;
 }
 
-const DATA_DIR = process.env.DATA_DIR?.trim() || path.join(process.cwd(), "data");
 const FILE = path.join(DATA_DIR, "usage.json");
 
 let cache: { data: UsageFile; mtimeMs: number } | null = null;

@@ -1,6 +1,7 @@
 import "server-only";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { DATA_DIR } from "./storage";
 import { randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
 import { adminUsername } from "./session";
 
@@ -48,7 +49,6 @@ export class UserError extends Error {
   }
 }
 
-const DATA_DIR = process.env.DATA_DIR?.trim() || path.join(process.cwd(), "data");
 const FILE = path.join(DATA_DIR, "users.json");
 export const USERNAME_RE = /^[a-z0-9._-]{3,32}$/;
 

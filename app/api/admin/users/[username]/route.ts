@@ -1,5 +1,6 @@
 import { authorize } from "@/lib/server/guard";
 import { jsonError } from "@/lib/server/errors";
+import { storageFailureMessage } from "@/lib/server/storage";
 import { deleteUser, updateUser, UserError } from "@/lib/server/users";
 
 export const runtime = "nodejs";
@@ -10,7 +11,7 @@ type Ctx = { params: Promise<{ username: string }> };
 function fail(e: unknown) {
   if (e instanceof UserError) return jsonError({ status: e.status, code: "user_error", message: e.message });
   console.error("[admin] user update failed:", e);
-  return jsonError({ status: 500, code: "storage", message: "Couldn't save the change. Check that the server can write to the data folder." });
+  return jsonError({ status: 500, code: "storage", message: storageFailureMessage(e) });
 }
 
 export async function PATCH(req: Request, ctx: Ctx) {

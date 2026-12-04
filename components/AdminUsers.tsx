@@ -4,6 +4,7 @@ import Link from "next/link";
 import { AlertTriangle, ArrowLeft, Check, Copy, KeyRound, Loader2, LogOut, MonitorSmartphone, PlugZap, RefreshCw, ShieldCheck, Trash2, UserPlus, Users, Wand2 } from "lucide-react";
 import { ApiConnectionCard } from "./ApiConnectionCard";
 import { TokenUsage } from "./TokenUsage";
+import { StorageCard } from "./StorageCard";
 import { cn, copyText, formatTime } from "@/lib/utils";
 import { LogoMark } from "./Logo";
 import { ToastProvider, useToast } from "./Toast";
@@ -300,6 +301,8 @@ function AdminUsersInner({ authEnabled, adminName }: { authEnabled: boolean; adm
             </div>
           </div>
         )}
+
+        <StorageCard />
 
         <section id="api" className="rounded-2xl border border-border bg-bg p-4 sm:p-5">
           <h2 className="mb-4 flex items-center gap-2 font-medium text-fg">

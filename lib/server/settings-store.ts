@@ -1,6 +1,7 @@
 import "server-only";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { DATA_DIR } from "./storage";
 import { randomBytes } from "node:crypto";
 
 /**
@@ -13,7 +14,6 @@ export interface StoredSettings {
   updatedAt?: number;
 }
 
-const DATA_DIR = process.env.DATA_DIR?.trim() || path.join(process.cwd(), "data");
 const FILE = path.join(DATA_DIR, "settings.json");
 
 let cache: { data: StoredSettings; mtimeMs: number } | null = null;

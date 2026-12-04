@@ -1,5 +1,6 @@
 import { authorize } from "@/lib/server/guard";
 import { jsonError } from "@/lib/server/errors";
+import { storageFailureMessage } from "@/lib/server/storage";
 import { createUser, listUsers, UserError } from "@/lib/server/users";
 
 export const runtime = "nodejs";
@@ -25,6 +26,6 @@ export async function POST(req: Request) {
   } catch (e) {
     if (e instanceof UserError) return jsonError({ status: e.status, code: "user_error", message: e.message });
     console.error("[admin] create user failed:", e);
-    return jsonError({ status: 500, code: "storage", message: "Couldn't save the user. Check that the server can write to the data folder." });
+    return jsonError({ status: 500, code: "storage", message: storageFailureMessage(e) });
   }
 }

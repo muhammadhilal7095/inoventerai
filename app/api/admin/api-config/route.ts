@@ -4,6 +4,7 @@ import { jsonError } from "@/lib/server/errors";
 import { getRuntimeConfig, maskKey, serverConfig } from "@/lib/server/config";
 import { createOpenAI } from "@/lib/server/openai";
 import { updateStoredSettings } from "@/lib/server/settings-store";
+import { storageFailureMessage } from "@/lib/server/storage";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -24,7 +25,7 @@ async function snapshot() {
 
 function storageError(e: unknown) {
   console.error("[admin] saving settings failed:", e);
-  return jsonError({ status: 500, code: "storage", message: "Couldn't save. Check that the server can write to the data folder." });
+  return jsonError({ status: 500, code: "storage", message: storageFailureMessage(e) });
 }
 
 /** Never returns the key itself, only a masked form. */
