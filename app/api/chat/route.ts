@@ -9,6 +9,7 @@ import { chatRequestSchema } from "@/lib/server/validation";
 import { estimateTokens, recordUsage } from "@/lib/server/usage";
 import { monthlyLimitResponse } from "@/lib/server/limits";
 import { AttachmentError, buildInput } from "@/lib/server/chat-input";
+import { createImage, IMAGE_TOOL, IMAGE_TOOL_INSTRUCTIONS, isPublicError } from "@/lib/server/image-tool";
 import type { StreamEvent } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -90,8 +91,11 @@ export async function POST(req: Request) {
   const deep = Boolean(input.deepResearch);
   const useSearch = deep || Boolean(input.webSearch);
   const useThinking = deep || Boolean(input.thinking);
+  const useImageTool = serverConfig.imagesEnabled && !deep;
   const instructions =
-    (input.instructions?.trim() || DEFAULT_INSTRUCTIONS) + (deep ? DEEP_RESEARCH_INSTRUCTIONS : useSearch ? WEB_SEARCH_INSTRUCTIONS : "");
+    (input.instructions?.trim() || DEFAULT_INSTRUCTIONS) +
+    (deep ? DEEP_RESEARCH_INSTRUCTIONS : useSearch ? WEB_SEARCH_INSTRUCTIONS : "") +
+    (useImageTool ? IMAGE_TOOL_INSTRUCTIONS : "");
 
   let built: Awaited<ReturnType<typeof buildInput>>;
   try {
@@ -110,11 +114,36 @@ export async function POST(req: Request) {
     max_output_tokens: input.maxOutputTokens,
     store: false,
     ...(input.temperature !== undefined && !isReasoningModel(model) && !useThinking ? { temperature: input.temperature } : {}),
-    ...(useSearch ? { tools: [{ type: "web_search" as const, search_context_size: deep ? ("high" as const) : ("medium" as const) }] } : {}),
+    ...(useSearch || useImageTool
+      ? {
+          tools: [
+            ...(useSearch ? [{ type: "web_search" as const, search_context_size: deep ? ("high" as const) : ("medium" as const) }] : []),
+            ...(useImageTool ? [IMAGE_TOOL] : []),
+          ],
+        }
+      : {}),
     ...(useThinking ? { reasoning: { effort: "high" as const, summary: "auto" as const } } : {}),
   };
 
   const client = getOpenAI(rc.apiKey);
+
+  /** Runs the model's generate_image call and returns the events to send. */
+  async function runImageCall(args: string): Promise<StreamEvent[]> {
+    let parsed: { prompt?: unknown; size?: unknown } = {};
+    try {
+      parsed = JSON.parse(args || "{}");
+    } catch {
+      /* fall through with empty prompt */
+    }
+    const prompt = typeof parsed.prompt === "string" ? parsed.prompt : "";
+    try {
+      const img = await createImage(auth.session!, req, rc.apiKey, prompt, typeof parsed.size === "string" ? parsed.size : "1024x1024", req.signal);
+      return [{ type: "image", url: img.url, prompt: prompt.slice(0, 4000), size: img.size, model: img.model }];
+    } catch (e) {
+      if (req.signal.aborted) return [];
+      return [{ type: "error", code: isPublicError(e) ? e.code : "image_failed", message: isPublicError(e) ? e.message : "Couldn't create the image. Please try again." }];
+    }
+  }
 
   /** Retry once without sampling params if the model rejects them. */
   async function withParamFallback<T>(fn: (params: typeof base) => Promise<T>): Promise<T> {
@@ -154,6 +183,18 @@ export async function POST(req: Request) {
           for (const c of item.content)
             if (c.type === "output_text")
               for (const a of c.annotations ?? []) if (a.type === "url_citation") events.push({ type: "source", url: a.url, title: a.title });
+      }
+      const imageCall = (response.output ?? []).find((o) => o.type === "function_call" && o.name === "generate_image");
+      if (imageCall && imageCall.type === "function_call") {
+        const sizeArg = (() => {
+          try {
+            return JSON.parse(imageCall.arguments).size;
+          } catch {
+            return undefined;
+          }
+        })();
+        events.push({ type: "image_pending", size: sizeArg === "1536x1024" || sizeArg === "1024x1536" ? sizeArg : "1024x1024" });
+        events.push(...(await runImageCall(imageCall.arguments)));
       }
       events.push(
         { type: "delta", text: response.output_text ?? "" },
@@ -197,6 +238,7 @@ export async function POST(req: Request) {
       let usage: { input: number; output: number } | null = null;
       let outputChars = 0;
       const sentSources = new Set<string>();
+      let imageArgs: string | null = null;
       const sendSource = (url: string, title: string) => {
         if (!url || sentSources.has(url)) return;
         sentSources.add(url);
@@ -211,6 +253,20 @@ export async function POST(req: Request) {
               break;
             case "response.web_search_call.completed":
               send({ type: "status", status: "searched" });
+              break;
+            case "response.output_item.added":
+              if (event.item.type === "function_call" && event.item.name === "generate_image") send({ type: "image_pending", size: "1024x1024" });
+              break;
+            case "response.output_item.done":
+              if (event.item.type === "function_call" && event.item.name === "generate_image") {
+                imageArgs = event.item.arguments;
+                try {
+                  const size = JSON.parse(imageArgs).size;
+                  if (size === "1536x1024" || size === "1024x1536") send({ type: "image_pending", size });
+                } catch {
+                  /* keep the default size */
+                }
+              }
               break;
             case "response.reasoning_summary_text.delta":
               if (event.delta) send({ type: "reasoning", text: event.delta });
@@ -262,6 +318,8 @@ export async function POST(req: Request) {
           }
         }
         if (!finished) send({ type: "done" });
+        // The model asked for a picture: create it now (the user sees "Creating image…" meanwhile).
+        if (imageArgs !== null && !req.signal.aborted) for (const e of await runImageCall(imageArgs)) send(e);
       } catch (err) {
         if (!req.signal.aborted) {
           const pub = toPublicError(err);

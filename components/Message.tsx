@@ -315,7 +315,12 @@ function AssistantMessage({ message, isLast, streaming, busy, onRegenerate, onCo
       <div className="min-w-0 flex-1">
         {message.reasoning && <Reasoning text={message.reasoning} live={streaming && empty} />}
         {image ? (
-          <ImageResult image={image} pending={streaming} />
+          <>
+            {!empty && <Markdown content={message.content} streaming={false} />}
+            <div className={cn(!empty && "mt-3")}>
+              <ImageResult image={image} pending={streaming} />
+            </div>
+          </>
         ) : empty && streaming && message.status === "searching" ? (
           <div className="flex h-8 items-center gap-2.5" role="status" aria-label="Searching the web">
             <Globe className="h-4 w-4 animate-pulse text-accent" />

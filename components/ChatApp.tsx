@@ -272,6 +272,10 @@ function ChatAppInner({ role = "admin", username = "admin" }: ChatAppProps) {
               updateMessage(convId, assistantId, (m) =>
                 m.sources?.some((x) => x.url === e.url) ? m : { ...m, sources: [...(m.sources ?? []), { url: e.url, title: e.title }] },
               );
+            else if (e.type === "image_pending")
+              updateMessage(convId, assistantId, (m) => ({ ...m, status: undefined, image: { prompt: m.image?.prompt ?? "", size: e.size } }));
+            else if (e.type === "image")
+              updateMessage(convId, assistantId, (m) => ({ ...m, model: e.model, image: { prompt: e.prompt, size: e.size, url: e.url, model: e.model } }));
             else if (e.type === "done") incomplete = Boolean(e.incomplete);
             else if (e.type === "error") error = e.message;
           },

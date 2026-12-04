@@ -46,6 +46,7 @@ Files are stored in `DATA_DIR/uploads`. Only the uploader (and the admin) can op
 ## Image generation
 
 - Press the **image button** (picture icon) in the prompt box, pick **Square, Landscape or Portrait**, describe the picture and send. Requests like "create an image of…", "draw…", "make a logo for…" or "tasveer banao" are also detected automatically.
+- You don't have to use the button: the chat model has a `generate_image` tool and calls it whenever someone asks for a picture in any wording, spelling or language ("cat picture", "genarate picture", "ek banner ki tasveer"), including follow-ups in the same chat. It won't draw ASCII art instead.
 - Uses `OPENAI_IMAGE_MODEL` (default `gpt-image-2`). Set `IMAGE_GENERATION=off` to turn it off for everyone.
 - Images are saved on the server in `DATA_DIR/images` (WebP). Only the person who made an image, and the admin, can open it. Each image has a **Download** button.
 - Image tokens count toward monthly usage and per-user limits. Image requests are limited to 6 per minute per user.

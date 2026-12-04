@@ -85,7 +85,9 @@ export type StreamEvent =
   | { type: "error"; code: string; message: string }
   | { type: "status"; status: "searching" | "searched" }
   | { type: "reasoning"; text: string }
-  | { type: "source"; url: string; title: string };
+  | { type: "source"; url: string; title: string }
+  | { type: "image_pending"; size: ImageSize }
+  | { type: "image"; url: string; prompt: string; size: ImageSize; model: string };
 
 export interface HealthInfo {
   configured: boolean;
