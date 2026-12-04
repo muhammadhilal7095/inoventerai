@@ -2,7 +2,7 @@ import "server-only";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { DATA_DIR } from "./storage";
-import { isDbEnabled, q } from "./db";
+import { dialect, isDbEnabled, q } from "./db";
 import { randomBytes } from "node:crypto";
 
 /**
@@ -48,9 +48,13 @@ export async function readUsageFile(): Promise<UsageFile> {
 export function recordUsage(username: string, input: number, output: number, estimated = false): Promise<void> {
   if (isDbEnabled()) {
     return q(
-      `insert into app_usage (month, username, input, output, requests, estimated) values ($1, $2, $3, $4, 1, $5)
-       on conflict (month, username) do update set input = app_usage.input + excluded.input, output = app_usage.output + excluded.output,
-         requests = app_usage.requests + 1, estimated = app_usage.estimated + excluded.estimated`,
+      dialect() === "mysql"
+        ? `insert into app_usage (month, username, input, output, requests, estimated) values (?, ?, ?, ?, 1, ?)
+           on duplicate key update input = input + values(input), output = output + values(output),
+             requests = requests + 1, estimated = estimated + values(estimated)`
+        : `insert into app_usage (month, username, input, output, requests, estimated) values (?, ?, ?, ?, 1, ?)
+           on conflict (month, username) do update set input = app_usage.input + excluded.input, output = app_usage.output + excluded.output,
+             requests = app_usage.requests + 1, estimated = app_usage.estimated + excluded.estimated`,
       [monthKey(), username, Math.max(0, Math.round(input)), Math.max(0, Math.round(output)), estimated ? 1 : 0],
     )
       .then(() => undefined)
@@ -80,11 +84,13 @@ export function recordUsage(username: string, input: number, output: number, est
 
 export async function getMonthUsage(month = monthKey()): Promise<Record<string, UsageCounter>> {
   if (isDbEnabled()) {
-    const rows = await q<{ username: string; input: string; output: string; requests: number; estimated: number }>(
-      "select username, input, output, requests, estimated from app_usage where month = $1",
+    const rows = await q<{ username: string; input: string | number; output: string | number; requests: number; estimated: number }>(
+      "select username, input, output, requests, estimated from app_usage where month = ?",
       [month],
     );
-    return Object.fromEntries(rows.map((r) => [r.username, { input: Number(r.input), output: Number(r.output), requests: r.requests, estimated: r.estimated }]));
+    return Object.fromEntries(
+      rows.map((r) => [r.username, { input: Number(r.input), output: Number(r.output), requests: Number(r.requests), estimated: Number(r.estimated) }]),
+    );
   }
   return (await readUsageFile()).months[month] ?? {};
 }

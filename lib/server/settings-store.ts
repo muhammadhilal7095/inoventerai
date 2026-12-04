@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { DATA_DIR } from "./storage";
-import { isDbEnabled, q } from "./db";
+import { dialect, isDbEnabled, KEY_COL, q } from "./db";
 
 /**
  * Admin-managed server settings (API key, default model). Values here override the matching
@@ -40,7 +40,7 @@ export async function readSettingsFile(): Promise<StoredSettings> {
 
 export async function getStoredSettings(): Promise<StoredSettings> {
   if (isDbEnabled()) {
-    const rows = await q<{ key: string; value: string; updated_at: string }>("select key, value, updated_at from app_settings");
+    const rows = await q<{ key: string; value: string; updated_at: string | number }>(`select ${KEY_COL()}, value, updated_at from app_settings`);
     const out: StoredSettings = {};
     for (const r of rows) {
       if ((KEYS as readonly string[]).includes(r.key)) out[r.key as (typeof KEYS)[number]] = r.value;
@@ -57,10 +57,12 @@ export async function updateStoredSettings(patch: { openaiApiKey?: string | null
     const now = Date.now();
     for (const [k, v] of Object.entries(patch) as [(typeof KEYS)[number], string | null | undefined][]) {
       if (v === undefined) continue;
-      if (v === null || v === "") await q("delete from app_settings where key = $1", [k]);
+      if (v === null || v === "") await q(`delete from app_settings where ${KEY_COL()} = ?`, [k]);
       else
         await q(
-          "insert into app_settings (key, value, updated_at) values ($1, $2, $3) on conflict (key) do update set value = excluded.value, updated_at = excluded.updated_at",
+          dialect() === "mysql"
+            ? "insert into app_settings (`key`, value, updated_at) values (?, ?, ?) on duplicate key update value = values(value), updated_at = values(updated_at)"
+            : "insert into app_settings (key, value, updated_at) values (?, ?, ?) on conflict (key) do update set value = excluded.value, updated_at = excluded.updated_at",
           [k, v, now],
         );
     }

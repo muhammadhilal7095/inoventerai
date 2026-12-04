@@ -4,7 +4,7 @@ import path from "node:path";
 import { randomBytes, scrypt as scryptCb, timingSafeEqual } from "node:crypto";
 import { DATA_DIR } from "./storage";
 import { adminUsername } from "./session";
-import { isDbEnabled, q } from "./db";
+import { exec, insertIgnore, isDbEnabled, q } from "./db";
 
 /**
  * User accounts. Stored in PostgreSQL when DATABASE_URL is set (survives redeploys),
@@ -135,11 +135,11 @@ interface UserRow {
   username: string;
   password_hash: string;
   salt: string;
-  active: boolean;
+  active: boolean | number;
   version: number;
   created_at: string;
-  last_login_at: string | null;
-  monthly_token_limit: string | null;
+  last_login_at: string | number | null;
+  monthly_token_limit: string | number | null;
   session_id: string | null;
   session_device: string | null;
   session_created_at: string | null;
@@ -147,15 +147,15 @@ interface UserRow {
   session_expires_at: string | null;
 }
 
-const num = (v: string | null) => (v == null ? undefined : Number(v));
+const num = (v: string | number | null) => (v == null ? undefined : Number(v));
 
 function fromRow(r: UserRow): StoredUser {
   return {
     username: r.username,
     passwordHash: r.password_hash,
     salt: r.salt,
-    active: r.active,
-    version: r.version,
+    active: Boolean(r.active),
+    version: Number(r.version),
     createdAt: Number(r.created_at),
     lastLoginAt: num(r.last_login_at),
     monthlyTokenLimit: num(r.monthly_token_limit),
@@ -182,7 +182,7 @@ export async function listUsers(): Promise<PublicUser[]> {
 export async function getUser(username: string): Promise<StoredUser | undefined> {
   const name = normalizeUsername(username);
   if (isDbEnabled()) {
-    const [r] = await q<UserRow>("select * from app_users where username = $1", [name]);
+    const [r] = await q<UserRow>("select * from app_users where username = ?", [name]);
     return r ? fromRow(r) : undefined;
   }
   return (await readUsersFile()).find((u) => u.username === name);
@@ -202,12 +202,13 @@ export async function createUser(usernameRaw: string, password: string, monthlyT
   if (monthlyTokenLimit != null) user.monthlyTokenLimit = monthlyTokenLimit;
 
   if (isDbEnabled()) {
-    const rows = await q(
-      `insert into app_users (username, password_hash, salt, active, version, created_at, monthly_token_limit)
-       values ($1, $2, $3, true, 1, $4, $5) on conflict (username) do nothing returning username`,
-      [username, passwordHash, salt, user.createdAt, user.monthlyTokenLimit ?? null],
+    const res = await exec(
+      insertIgnore(
+        "app_users (username, password_hash, salt, active, version, created_at, monthly_token_limit) values (?, ?, ?, ?, 1, ?, ?)",
+      ),
+      [username, passwordHash, salt, true, user.createdAt, user.monthlyTokenLimit ?? null],
     );
-    if (!rows.length) throw new UserError("A user with that username already exists.", 409);
+    if (!res.affected) throw new UserError("A user with that username already exists.", 409);
     return toPublic(user);
   }
   return mutate(async (users) => {
@@ -233,10 +234,10 @@ export async function updateUser(
 
   if (isDbEnabled()) {
     const sets: string[] = [];
-    const params: unknown[] = [username];
+    const params: unknown[] = [];
     const add = (sql: string, v: unknown) => {
       params.push(v);
-      sets.push(sql.replace("?", `$${params.length}`));
+      sets.push(sql);
     };
     if (newHash) {
       add("password_hash = ?", newHash.passwordHash);
@@ -246,10 +247,8 @@ export async function updateUser(
     if (patch.active !== undefined) add("active = ?", patch.active);
     if (patch.monthlyTokenLimit !== undefined) add("monthly_token_limit = ?", patch.monthlyTokenLimit);
     if (clearSession) sets.push(CLEAR_SESSION);
-    const sql = sets.length
-      ? `update app_users set ${sets.join(", ")} where username = $1 returning *`
-      : "select * from app_users where username = $1";
-    const [r] = await q<UserRow>(sql, params);
+    if (sets.length) await exec(`update app_users set ${sets.join(", ")} where username = ?`, [...params, username]);
+    const [r] = await q<UserRow>("select * from app_users where username = ?", [username]);
     if (!r) throw new UserError("User not found.", 404);
     return toPublic(fromRow(r));
   }
@@ -273,8 +272,8 @@ export async function updateUser(
 export async function deleteUser(usernameRaw: string): Promise<void> {
   const username = normalizeUsername(usernameRaw);
   if (isDbEnabled()) {
-    const rows = await q("delete from app_users where username = $1 returning username", [username]);
-    if (!rows.length) throw new UserError("User not found.", 404);
+    const res = await exec("delete from app_users where username = ?", [username]);
+    if (!res.affected) throw new UserError("User not found.", 404);
     return;
   }
   return mutate(async (users) => {
@@ -295,7 +294,7 @@ export async function verifyUser(usernameRaw: string, password: string): Promise
   if (!user.active) return null;
   const now = Date.now();
   if (isDbEnabled()) {
-    q("update app_users set last_login_at = $2 where username = $1", [user.username, now]).catch(() => {});
+    q("update app_users set last_login_at = ? where username = ?", [now, user.username]).catch(() => {});
   } else {
     mutate(async (users) => ({
       users: users.map((u) => (u.username === user.username ? { ...u, lastLoginAt: now } : u)),
@@ -316,15 +315,14 @@ export async function startDeviceSession(usernameRaw: string, device: string, tt
 
   if (isDbEnabled()) {
     // One atomic statement: two devices signing in at the same moment can't both win.
-    const rows = await q(
+    const res = await exec(
       `update app_users
-          set session_id = $2, session_device = $3, session_created_at = $4, session_last_seen_at = $4, session_expires_at = $5
-        where username = $1
-          and (session_id is null or session_expires_at is null or session_expires_at <= $4 or session_id = $6)
-        returning username`,
-      [username, id, device, now, now + ttlMs, replaceSid ?? ""],
+          set session_id = ?, session_device = ?, session_created_at = ?, session_last_seen_at = ?, session_expires_at = ?
+        where username = ?
+          and (session_id is null or session_expires_at is null or session_expires_at <= ? or session_id = ?)`,
+      [id, device.slice(0, 200), now, now, now + ttlMs, username, now, replaceSid ?? ""],
     );
-    if (rows.length) return id;
+    if (res.affected) return id;
     const current = await getUser(username);
     if (!current) throw new UserError("User not found.", 404);
     throw new UserError(ALREADY_SIGNED_IN(current.activeSession?.device ?? "another device"), 409);
@@ -343,7 +341,7 @@ export async function startDeviceSession(usernameRaw: string, device: string, tt
 export async function endDeviceSession(usernameRaw: string, sid: string): Promise<void> {
   const username = normalizeUsername(usernameRaw);
   if (isDbEnabled()) {
-    await q(`update app_users set ${CLEAR_SESSION} where username = $1 and session_id = $2`, [username, sid]);
+    await q(`update app_users set ${CLEAR_SESSION} where username = ? and session_id = ?`, [username, sid]);
     return;
   }
   await mutate(async (users) => ({
@@ -365,7 +363,7 @@ export function touchDeviceSession(usernameRaw: string, sid: string): void {
   lastTouch.set(sid, now);
   const username = normalizeUsername(usernameRaw);
   if (isDbEnabled()) {
-    q("update app_users set session_last_seen_at = $3 where username = $1 and session_id = $2", [username, sid, now]).catch(() => {});
+    q("update app_users set session_last_seen_at = ? where username = ? and session_id = ?", [now, username, sid]).catch(() => {});
     return;
   }
   mutate(async (users) => ({

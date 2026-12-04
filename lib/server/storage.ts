@@ -53,7 +53,7 @@ export function storageFailureMessage(e: unknown): string {
 export async function checkStorage(): Promise<StorageStatus> {
   if (isDbEnabled()) {
     const h = await dbHealth();
-    return { mode: "database", dir: "PostgreSQL (DATABASE_URL)", fromEnv: true, writable: h.ok, files: [], error: h.error, users: h.users, fileCount: h.files, bytes: h.bytes };
+    return { mode: "database", dir: `${h.kind} (DATABASE_URL)`, fromEnv: true, writable: h.ok, files: [], error: h.error, users: h.users, fileCount: h.files, bytes: h.bytes };
   }
   const status: StorageStatus = { mode: "files", dir: DATA_DIR, fromEnv: Boolean(process.env.DATA_DIR?.trim()), writable: false, files: [] };
   try {

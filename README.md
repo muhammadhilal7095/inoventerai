@@ -4,9 +4,15 @@ A fast, mobile-first AI chat portal powered by your own OpenAI API key. Type a p
 
 ## Database (keeps users safe across redeploys)
 
-Many hosts replace the app folder on every deploy, which erases file-based data. Set **`DATABASE_URL`** to a PostgreSQL database and everything persistent moves there: users, logins and device sessions, the admin-saved API key and default model, monthly token usage, generated images and uploaded files.
+Many hosts replace the app folder on every deploy, which erases file-based data. Set **`DATABASE_URL`** to a **MySQL/MariaDB** or **PostgreSQL** database and everything persistent moves there: users, logins and device sessions, the admin-saved API key and default model, monthly token usage, generated images and uploaded files.
 
-**Free setup with Supabase (5 minutes):**
+**Using the MySQL database included with your hosting (e.g. Hostinger hPanel → Databases → MySQL Databases):**
+1. Create a database and a database user (note the database name, user, password and host shown in the panel).
+2. Set `DATABASE_URL=mysql://DB_USER:DB_PASSWORD@DB_HOST:3306/DB_NAME` in the app's environment variables and redeploy.
+   If the app can't connect, allow remote access for that database in the panel (e.g. **Remote MySQL** → any host).
+3. Admin portal → **Data storage** should say **Database connected (MySQL)**.
+
+**Or a free PostgreSQL database with Supabase:**
 1. Create a free account at supabase.com → **New project** (pick a strong database password and a region near your users).
 2. Open **Project Settings → Database → Connection string → URI**. Copy it and replace `[YOUR-PASSWORD]` with the database password.
    Prefer the **Session pooler** string (port 5432) if your host doesn't support IPv6.
@@ -126,7 +132,7 @@ Open the portal, type a question and press **Generate**. Then go to **Settings �
 | `ADMIN_USERNAME` | | `admin` | Admin login name. |
 | `ADMIN_PASSWORD` | required for users | | Turns on sign-in. The admin gets the full portal and can add users. When empty, there's no sign-in and the portal runs open in admin mode, which is only safe on your own computer. |
 | `SESSION_SECRET` | recommended | derived | Secret for signing login cookies. Generate one with `openssl rand -base64 32`. Changing it signs everyone out. |
-| `DATABASE_URL` | recommended when hosted | | PostgreSQL connection string. Stores users, logins, settings, usage, images and uploads so redeploys never lose them. |
+| `DATABASE_URL` | recommended when hosted | | MySQL (`mysql://…`) or PostgreSQL (`postgresql://…`) connection string. Stores users, logins, settings, usage, images and uploads so redeploys never lose them. |
 | `DATA_DIR` | | `./data` | Folder where `users.json` and `settings.json` (which holds the API key) are stored. Keep it private and back it up. |
 | `ALLOW_HTTP_COOKIES` | | | Set to `1` only if you run `npm start` without HTTPS (e.g. on a LAN). Otherwise browsers won't keep the login cookie. |
 | `RATE_LIMIT_PER_MINUTE` | | `20` | Max generation requests per IP per minute. |
