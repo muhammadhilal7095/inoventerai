@@ -2,6 +2,24 @@
 
 A fast, mobile-first AI chat portal powered by your own OpenAI API key. Type a prompt, press **Generate**, and get a streamed, well-formatted answer. Built with Next.js (App Router), React, TypeScript, Tailwind CSS, Lucide icons and the official OpenAI SDK (Responses API).
 
+## Database (keeps users safe across redeploys)
+
+Many hosts replace the app folder on every deploy, which erases file-based data. Set **`DATABASE_URL`** to a PostgreSQL database and everything persistent moves there: users, logins and device sessions, the admin-saved API key and default model, monthly token usage, generated images and uploaded files.
+
+**Free setup with Supabase (5 minutes):**
+1. Create a free account at supabase.com → **New project** (pick a strong database password and a region near your users).
+2. Open **Project Settings → Database → Connection string → URI**. Copy it and replace `[YOUR-PASSWORD]` with the database password.
+   Prefer the **Session pooler** string (port 5432) if your host doesn't support IPv6.
+3. In your hosting panel add `DATABASE_URL=<that URI>` and redeploy.
+4. Admin portal → **Data storage** should say **Database connected**.
+
+Notes:
+- Tables are created automatically on first start. If the server still has data files (`DATA_DIR`), they're copied into the empty database once.
+- TLS is used automatically for remote databases. `DATABASE_SSL=off` disables it; `DATABASE_SSL=verify` enforces certificate checks.
+- Images and uploads are stored in the database too. Supabase's free plan includes 500 MB, so keep an eye on the size shown in **Data storage**.
+- Chat history itself stays in each person's browser (unchanged).
+- Without `DATABASE_URL` the app falls back to files in `DATA_DIR`, which is fine on your own computer.
+
 ## Admin & users
 
 **API connection (Admin portal → API connection, or Settings → API):**
@@ -108,6 +126,7 @@ Open the portal, type a question and press **Generate**. Then go to **Settings �
 | `ADMIN_USERNAME` | | `admin` | Admin login name. |
 | `ADMIN_PASSWORD` | required for users | | Turns on sign-in. The admin gets the full portal and can add users. When empty, there's no sign-in and the portal runs open in admin mode, which is only safe on your own computer. |
 | `SESSION_SECRET` | recommended | derived | Secret for signing login cookies. Generate one with `openssl rand -base64 32`. Changing it signs everyone out. |
+| `DATABASE_URL` | recommended when hosted | | PostgreSQL connection string. Stores users, logins, settings, usage, images and uploads so redeploys never lose them. |
 | `DATA_DIR` | | `./data` | Folder where `users.json` and `settings.json` (which holds the API key) are stored. Keep it private and back it up. |
 | `ALLOW_HTTP_COOKIES` | | | Set to `1` only if you run `npm start` without HTTPS (e.g. on a LAN). Otherwise browsers won't keep the login cookie. |
 | `RATE_LIMIT_PER_MINUTE` | | `20` | Max generation requests per IP per minute. |

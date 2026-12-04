@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { DATA_DIR } from "./storage";
+import { dbListMeta, dbReadBlob, dbSaveBlob, isDbEnabled } from "./blob-store";
 
 /**
  * Files users attach to messages (photos, sketches, PDFs, text/code files),
@@ -62,6 +63,10 @@ export function cleanName(name: string): string {
 export async function saveUpload(data: Buffer, meta: Omit<UploadMeta, "id" | "createdAt" | "size">): Promise<UploadMeta> {
   const id = randomBytes(18).toString("base64url");
   const full: UploadMeta = { ...meta, id, size: data.length, createdAt: Date.now() };
+  if (isDbEnabled()) {
+    await dbSaveBlob("uploads", id, meta.owner, full, data, full.createdAt);
+    return full;
+  }
   await fs.mkdir(DIR, { recursive: true });
   await fs.writeFile(path.join(DIR, `${id}.${meta.ext}`), data, { mode: 0o600 });
   await fs.writeFile(path.join(DIR, `${id}.json`), JSON.stringify(full), { mode: 0o600 });
@@ -70,6 +75,7 @@ export async function saveUpload(data: Buffer, meta: Omit<UploadMeta, "id" | "cr
 
 export async function readUpload(id: string): Promise<{ meta: UploadMeta; data: Buffer } | null> {
   if (!ID_RE.test(id)) return null;
+  if (isDbEnabled()) return dbReadBlob<UploadMeta>("uploads", id);
   try {
     const meta = JSON.parse(await fs.readFile(path.join(DIR, `${id}.json`), "utf8")) as UploadMeta;
     const data = await fs.readFile(path.join(DIR, `${id}.${meta.ext}`));
@@ -81,6 +87,7 @@ export async function readUpload(id: string): Promise<{ meta: UploadMeta; data: 
 
 /** The user's uploaded images, newest first (for the library). */
 export async function listUserUploads(owner: string, kind?: UploadKind): Promise<UploadMeta[]> {
+  if (isDbEnabled()) return (await dbListMeta<UploadMeta>("uploads", owner)).filter((m) => !kind || m.kind === kind);
   let names: string[] = [];
   try {
     names = (await fs.readdir(DIR)).filter((n) => n.endsWith(".json"));

@@ -2,6 +2,7 @@ import "server-only";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { DATA_DIR } from "./storage";
+import { isDbEnabled, q } from "./db";
 import { randomBytes } from "node:crypto";
 
 /**
@@ -29,7 +30,7 @@ export function monthKey(d = new Date()): string {
   return d.toISOString().slice(0, 7);
 }
 
-async function read(): Promise<UsageFile> {
+export async function readUsageFile(): Promise<UsageFile> {
   try {
     const { mtimeMs } = await fs.stat(FILE);
     if (cache && cache.mtimeMs === mtimeMs) return cache.data;
@@ -45,8 +46,18 @@ async function read(): Promise<UsageFile> {
 
 /** Adds one request's tokens. Failures are logged, never thrown (usage must not break chat). */
 export function recordUsage(username: string, input: number, output: number, estimated = false): Promise<void> {
+  if (isDbEnabled()) {
+    return q(
+      `insert into app_usage (month, username, input, output, requests, estimated) values ($1, $2, $3, $4, 1, $5)
+       on conflict (month, username) do update set input = app_usage.input + excluded.input, output = app_usage.output + excluded.output,
+         requests = app_usage.requests + 1, estimated = app_usage.estimated + excluded.estimated`,
+      [monthKey(), username, Math.max(0, Math.round(input)), Math.max(0, Math.round(output)), estimated ? 1 : 0],
+    )
+      .then(() => undefined)
+      .catch((e) => console.error("[usage] couldn't record usage:", e));
+  }
   const run = queue.then(async () => {
-    const data = await read();
+    const data = await readUsageFile();
     const month = monthKey();
     const months = { ...data.months, [month]: { ...(data.months[month] ?? {}) } };
     const prev = months[month][username] ?? { input: 0, output: 0, requests: 0, estimated: 0 };
@@ -68,7 +79,14 @@ export function recordUsage(username: string, input: number, output: number, est
 }
 
 export async function getMonthUsage(month = monthKey()): Promise<Record<string, UsageCounter>> {
-  return (await read()).months[month] ?? {};
+  if (isDbEnabled()) {
+    const rows = await q<{ username: string; input: string; output: string; requests: number; estimated: number }>(
+      "select username, input, output, requests, estimated from app_usage where month = $1",
+      [month],
+    );
+    return Object.fromEntries(rows.map((r) => [r.username, { input: Number(r.input), output: Number(r.output), requests: r.requests, estimated: r.estimated }]));
+  }
+  return (await readUsageFile()).months[month] ?? {};
 }
 
 export async function getUserMonthTotal(username: string, month = monthKey()): Promise<number> {
@@ -77,7 +95,9 @@ export async function getUserMonthTotal(username: string, month = monthKey()): P
 }
 
 export async function listMonths(): Promise<string[]> {
-  const months = new Set(Object.keys((await read()).months));
+  const months = new Set(
+    isDbEnabled() ? (await q<{ month: string }>("select distinct month from app_usage")).map((r) => r.month) : Object.keys((await readUsageFile()).months),
+  );
   months.add(monthKey());
   return [...months].sort().reverse();
 }

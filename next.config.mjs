@@ -20,6 +20,8 @@ const csp = [
 /** @type {import("next").NextConfig} */
 const nextConfig = {
   poweredByHeader: false,
+  // Database driver runs as a normal Node package on the server (not bundled).
+  serverExternalPackages: ["pg"],
   reactStrictMode: true,
   async headers() {
     return [

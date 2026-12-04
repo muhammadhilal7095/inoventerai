@@ -41,7 +41,13 @@ export async function authorize(req: Request, opts: { admin?: boolean } = {}): P
       return { response: jsonError({ status: 403, code: "forbidden_origin", message: "Cross-origin requests are not allowed." }) };
     }
   }
-  const session = await resolveSession(readCookie(req, SESSION_COOKIE));
+  let session: Session | null;
+  try {
+    session = await resolveSession(readCookie(req, SESSION_COOKIE));
+  } catch (e) {
+    console.error("[auth] session check failed:", e);
+    return { response: jsonError({ status: 503, code: "storage_unavailable", message: "The portal's database is unavailable right now. Please try again in a moment." }) };
+  }
   if (!session) {
     return { response: jsonError({ status: 401, code: "unauthorized", message: "Please sign in to use the portal." }) };
   }

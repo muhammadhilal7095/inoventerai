@@ -2,11 +2,17 @@ import "server-only";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
+import { dbHealth, isDbEnabled } from "./db";
 
 /** Folder for users.json, settings.json and usage.json. */
 export const DATA_DIR = path.resolve(process.env.DATA_DIR?.trim() || path.join(process.cwd(), "data"));
 
 export interface StorageStatus {
+  mode: "database" | "files";
+  /** Database mode: counts for the admin. */
+  users?: number;
+  fileCount?: number;
+  bytes?: number;
   dir: string;
   fromEnv: boolean;
   writable: boolean;
@@ -36,12 +42,20 @@ export function explainFsError(e: unknown): string {
 
 /** Message returned to the admin when a save fails. */
 export function storageFailureMessage(e: unknown): string {
+  if (isDbEnabled()) {
+    const code = (e as { code?: string })?.code;
+    return `Couldn't save to the database${code ? ` (${code})` : ""}. Check DATABASE_URL and that the database is reachable, then try again.`;
+  }
   return `${explainFsError(e)} Set DATA_DIR to a folder the app can write to and that survives redeploys, then redeploy.`;
 }
 
 /** Creates the folder if needed and proves a file can be written and removed there. */
 export async function checkStorage(): Promise<StorageStatus> {
-  const status: StorageStatus = { dir: DATA_DIR, fromEnv: Boolean(process.env.DATA_DIR?.trim()), writable: false, files: [] };
+  if (isDbEnabled()) {
+    const h = await dbHealth();
+    return { mode: "database", dir: "PostgreSQL (DATABASE_URL)", fromEnv: true, writable: h.ok, files: [], error: h.error, users: h.users, fileCount: h.files, bytes: h.bytes };
+  }
+  const status: StorageStatus = { mode: "files", dir: DATA_DIR, fromEnv: Boolean(process.env.DATA_DIR?.trim()), writable: false, files: [] };
   try {
     await fs.mkdir(DATA_DIR, { recursive: true });
     const probe = path.join(DATA_DIR, `.write-test-${randomBytes(4).toString("hex")}`);

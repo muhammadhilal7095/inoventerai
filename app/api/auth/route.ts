@@ -39,7 +39,13 @@ export async function POST(req: Request) {
       role = "admin";
     }
   } else {
-    const user = await verifyUser(username, password);
+    let user: Awaited<ReturnType<typeof verifyUser>> = null;
+    try {
+      user = await verifyUser(username, password);
+    } catch (e) {
+      console.error("[auth] user lookup failed:", e);
+      return jsonError({ status: 503, code: "storage_unavailable", message: "Sign-in is temporarily unavailable (the database can't be reached). Please try again shortly." });
+    }
     if (user) {
       // Single-device rule: re-signing in on the same device (its current cookie) is allowed.
       const existing = await verifySessionToken(readCookie(req, SESSION_COOKIE));
@@ -49,7 +55,8 @@ export async function POST(req: Request) {
         token = await createSessionToken({ u: user.username, r: "user", v: user.version, sid });
       } catch (e) {
         if (e instanceof UserError) return jsonError({ status: e.status, code: "already_signed_in", message: e.message });
-        throw e;
+        console.error("[auth] starting the device session failed:", e);
+        return jsonError({ status: 503, code: "storage_unavailable", message: "Sign-in is temporarily unavailable (the database can't be reached). Please try again shortly." });
       }
     }
   }

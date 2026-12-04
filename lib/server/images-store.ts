@@ -3,6 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { randomBytes } from "node:crypto";
 import { DATA_DIR } from "./storage";
+import { dbListMeta, dbReadBlob, dbSaveBlob, isDbEnabled } from "./blob-store";
 
 /**
  * Generated images live in DATA_DIR/images as <id>.<ext> plus <id>.json (owner, prompt…).
@@ -25,6 +26,10 @@ export interface ImageMeta {
 export async function saveImage(data: Buffer, meta: Omit<ImageMeta, "id" | "createdAt">): Promise<ImageMeta> {
   const id = randomBytes(18).toString("base64url");
   const full: ImageMeta = { ...meta, id, createdAt: Date.now() };
+  if (isDbEnabled()) {
+    await dbSaveBlob("images", id, meta.owner, full, data, full.createdAt);
+    return full;
+  }
   await fs.mkdir(DIR, { recursive: true });
   await fs.writeFile(path.join(DIR, `${id}.${meta.ext}`), data, { mode: 0o600 });
   await fs.writeFile(path.join(DIR, `${id}.json`), JSON.stringify(full), { mode: 0o600 });
@@ -33,6 +38,10 @@ export async function saveImage(data: Buffer, meta: Omit<ImageMeta, "id" | "crea
 
 export async function readImage(id: string): Promise<{ meta: ImageMeta; data: Buffer; mime: string } | null> {
   if (!ID_RE.test(id)) return null;
+  if (isDbEnabled()) {
+    const r = await dbReadBlob<ImageMeta>("images", id);
+    return r && MIME[r.meta.ext] ? { meta: r.meta, data: r.data, mime: MIME[r.meta.ext] } : null;
+  }
   try {
     const meta = JSON.parse(await fs.readFile(path.join(DIR, `${id}.json`), "utf8")) as ImageMeta;
     if (!MIME[meta.ext]) return null;
@@ -45,6 +54,7 @@ export async function readImage(id: string): Promise<{ meta: ImageMeta; data: Bu
 
 /** The user's generated images, newest first. */
 export async function listUserImages(owner: string): Promise<ImageMeta[]> {
+  if (isDbEnabled()) return dbListMeta<ImageMeta>("images", owner);
   let names: string[] = [];
   try {
     names = (await fs.readdir(DIR)).filter((n) => n.endsWith(".json"));

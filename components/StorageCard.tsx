@@ -4,6 +4,10 @@ import { CheckCircle2, HardDrive, Loader2, RefreshCw, XCircle } from "lucide-rea
 import { cn } from "@/lib/utils";
 
 interface StorageStatus {
+  mode: "database" | "files";
+  users?: number;
+  fileCount?: number;
+  bytes?: number;
   dir: string;
   fromEnv: boolean;
   writable: boolean;
@@ -37,6 +41,8 @@ export function StorageCard() {
   }, [load]);
 
   const ok = status?.writable;
+  const db = status?.mode === "database";
+  const mb = (b = 0) => (b < 1024 * 1024 ? `${Math.round(b / 1024)} KB` : `${(b / 1024 / 1024).toFixed(1)} MB`);
   return (
     <section className={cn("rounded-2xl border bg-bg p-4 sm:p-5", status && !ok ? "border-danger/50" : "border-border")}>
       <div className="flex items-center gap-2">
@@ -64,18 +70,45 @@ export function StorageCard() {
           <div className={cn("flex items-start gap-3 rounded-xl p-3.5", ok ? "bg-accent-soft" : "bg-danger-soft")}>
             {ok ? <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-success" /> : <XCircle className="mt-0.5 h-5 w-5 shrink-0 text-danger" />}
             <div className="min-w-0 text-sm">
-              <p className="font-medium text-fg">{ok ? "Saving works" : "The server can't save data"}</p>
+              <p className="font-medium text-fg">
+                {db ? (ok ? "Database connected" : "Can't reach the database") : ok ? "Saving works" : "The server can't save data"}
+              </p>
               <p className="mt-0.5 text-xs leading-relaxed text-fg-muted">
-                {ok ? "Users, the API key, settings and token usage are saved in:" : status.error}
+                {db
+                  ? ok
+                    ? "Users, logins, the API key, token usage, images and uploads are stored in PostgreSQL, so redeploys never erase them."
+                    : status.error
+                  : ok
+                    ? "Users, the API key, settings and token usage are saved in:"
+                    : status.error}
               </p>
-              <code className="mt-1 block font-mono text-xs break-all text-fg">{status.dir}</code>
-              <p className="mt-1 text-xs text-fg-subtle">
-                {status.fromEnv ? "Set by DATA_DIR." : "Default folder (DATA_DIR is not set)."}
-                {status.files.length > 0 && ` Files: ${status.files.map((f) => f.name).join(", ")}.`}
-              </p>
+              {db ? (
+                ok && (
+                  <p className="mt-1 text-xs text-fg-subtle">
+                    {status.users} user{status.users === 1 ? "" : "s"} · {status.fileCount} image/file{status.fileCount === 1 ? "" : "s"} ({mb(status.bytes)})
+                  </p>
+                )
+              ) : (
+                <>
+                  <code className="mt-1 block font-mono text-xs break-all text-fg">{status.dir}</code>
+                  <p className="mt-1 text-xs text-fg-subtle">
+                    {status.fromEnv ? "Set by DATA_DIR." : "Default folder (DATA_DIR is not set)."}
+                    {status.files.length > 0 && ` Files: ${status.files.map((f) => f.name).join(", ")}.`}
+                  </p>
+                </>
+              )}
             </div>
           </div>
-          {!ok && (
+          {db && !ok && (
+            <div className="rounded-xl bg-bg-subtle p-3.5 text-xs leading-relaxed text-fg-muted">
+              <p className="font-medium text-fg">How to fix</p>
+              <ol className="mt-1 list-decimal space-y-1 pl-4">
+                <li>Copy the connection string again from your database provider (Supabase: Project Settings → Database → Connection string → URI).</li>
+                <li>Make sure the password in it is correct, then paste it into DATABASE_URL in your hosting panel and redeploy.</li>
+              </ol>
+            </div>
+          )}
+          {!db && !ok && (
             <div className="rounded-xl bg-bg-subtle p-3.5 text-xs leading-relaxed text-fg-muted">
               <p className="font-medium text-fg">How to fix</p>
               <ol className="mt-1 list-decimal space-y-1 pl-4">
@@ -88,7 +121,13 @@ export function StorageCard() {
               </ol>
             </div>
           )}
-          {ok && !status.fromEnv && (
+          {!db && ok && (
+            <p className="rounded-xl border border-amber-400/40 bg-amber-50 p-3 text-xs leading-relaxed text-amber-900 dark:bg-amber-950/30 dark:text-amber-200">
+              <b>Data is saved in files.</b> Many hosts erase the app folder on every redeploy, which deletes users and usage. Add a free
+              PostgreSQL database (e.g. Supabase) and set <code className="font-mono">DATABASE_URL</code> to keep everything safe.
+            </p>
+          )}
+          {!db && ok && !status.fromEnv && (
             <p className="text-xs leading-relaxed text-fg-subtle">
               Tip: on some hosts the app folder is replaced on every redeploy, which would erase users and usage. To be safe, set DATA_DIR to a
               folder outside the app folder.
